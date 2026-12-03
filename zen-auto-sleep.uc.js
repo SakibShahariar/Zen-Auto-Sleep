@@ -131,6 +131,7 @@
 
   let running = false;
   let timer = null;
+  let startupCheck = null;
 
   async function unloadInactive({ memoryPressure = false } = {}) {
     if (running || !pref("enabled") || window.closed) return;
@@ -174,7 +175,9 @@
 
   function schedule() {
     if (timer !== null) clearInterval(timer);
+    if (startupCheck !== null) clearTimeout(startupCheck);
     timer = null;
+    startupCheck = null;
     if (!pref("enabled")) return;
 
     const minutes = clamp(pref("check_interval_minutes"), 1, 60);
@@ -221,6 +224,9 @@
 
   schedule();
   // Run one initial check after startup; the inactivity threshold still applies.
-  setTimeout(() => unloadInactive(), 10_000);
+  startupCheck = setTimeout(() => {
+    startupCheck = null;
+    unloadInactive();
+  }, 10_000);
   log("Loaded");
 })();
