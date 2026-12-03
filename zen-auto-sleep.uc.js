@@ -115,7 +115,7 @@
     }
 
     // Revalidate after the async session-state preparation.
-    if (!isEligible(tab)) return false;
+    if (destroyed || !isEligible(tab)) return false;
 
     try {
       return gBrowser.discardBrowser(tab, {
@@ -130,11 +130,12 @@
   }
 
   let running = false;
+  let destroyed = false;
   let timer = null;
   let startupCheck = null;
 
   async function unloadInactive({ memoryPressure = false } = {}) {
-    if (running || !pref("enabled") || window.closed) return;
+    if (destroyed || running || !pref("enabled") || window.closed) return;
     running = true;
 
     try {
@@ -158,7 +159,7 @@
 
       let unloaded = 0;
       for (const tab of candidates) {
-        if (unloaded >= limit) break;
+        if (destroyed || unloaded >= limit) break;
         if (await discard(tab)) unloaded++;
       }
 
@@ -192,8 +193,12 @@
   }
 
   function destroy() {
+    if (destroyed) return;
+    destroyed = true;
     if (timer !== null) clearInterval(timer);
+    if (startupCheck !== null) clearTimeout(startupCheck);
     timer = null;
+    startupCheck = null;
     try {
       Services.obs.removeObserver(onMemoryPressure, "memory-pressure");
     } catch (_) {}
