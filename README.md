@@ -1,5 +1,7 @@
 # Zen Auto Sleep
 
+> **Pre-release:** 0.1.0. This mod has not yet been runtime-tested in Zen Browser. Treat it as experimental until installation, unloading, protection rules, and tab restoration have been verified.
+
 A lightweight [Sine](https://github.com/CosmoCreeper/Sine) mod for Zen Browser that automatically unloads inactive tabs to reduce memory use and background CPU activity.
 
 Tabs remain visible in the tab strip. Their page is discarded using Firefox's native tab-unloading mechanism and reloads when selected again.
