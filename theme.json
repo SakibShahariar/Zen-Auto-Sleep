@@ -3,11 +3,13 @@
   "name": "Zen Auto Sleep",
   "description": "Automatically unloads inactive tabs to reduce memory and CPU usage.",
   "author": "SakibShahariar",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "homepage": "SakibShahariar/Zen-Auto-Sleep",
   "scripts": {
     "zen-auto-sleep.uc.js": {
-      "include": ["chrome://browser/content/browser.xhtml"],
+      "include": [
+        "chrome://browser/content/browser.xhtml"
+      ],
       "loadOrder": 1
     }
   },
