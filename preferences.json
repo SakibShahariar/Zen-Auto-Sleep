@@ -1,0 +1,68 @@
+[
+  {
+    "property": "mod.zen-auto-sleep.enabled",
+    "label": "Enable automatic tab unloading",
+    "type": "checkbox",
+    "defaultValue": true
+  },
+  {
+    "property": "mod.zen-auto-sleep.inactivity_minutes",
+    "label": "Unload tabs after this many inactive minutes",
+    "type": "number",
+    "defaultValue": 15
+  },
+  {
+    "property": "mod.zen-auto-sleep.check_interval_minutes",
+    "label": "How often to check for inactive tabs (minutes)",
+    "type": "number",
+    "defaultValue": 1
+  },
+  {
+    "property": "mod.zen-auto-sleep.minimum_loaded_tabs",
+    "label": "Keep at least this many tabs loaded",
+    "type": "number",
+    "defaultValue": 3
+  },
+  {
+    "property": "mod.zen-auto-sleep.max_unloads_per_check",
+    "label": "Maximum tabs to unload per check",
+    "type": "number",
+    "defaultValue": 2
+  },
+  {
+    "property": "mod.zen-auto-sleep.skip_pinned",
+    "label": "Never unload pinned tabs",
+    "type": "checkbox",
+    "defaultValue": true
+  },
+  {
+    "property": "mod.zen-auto-sleep.skip_playing_media",
+    "label": "Never unload tabs playing audio or video",
+    "type": "checkbox",
+    "defaultValue": true
+  },
+  {
+    "property": "mod.zen-auto-sleep.current_space_only",
+    "label": "Only unload tabs in the current Space",
+    "type": "checkbox",
+    "defaultValue": false
+  },
+  {
+    "property": "mod.zen-auto-sleep.fade_unloaded",
+    "label": "Fade unloaded tabs",
+    "type": "checkbox",
+    "defaultValue": true
+  },
+  {
+    "property": "mod.zen-auto-sleep.memory_pressure",
+    "label": "Unload eligible tabs when Firefox reports memory pressure",
+    "type": "checkbox",
+    "defaultValue": true
+  },
+  {
+    "property": "mod.zen-auto-sleep.debug",
+    "label": "Log activity to the Browser Console",
+    "type": "checkbox",
+    "defaultValue": false
+  }
+]
