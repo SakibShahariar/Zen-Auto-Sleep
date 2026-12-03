@@ -106,12 +106,17 @@
 
   async function discard(tab) {
     // Never force-discard: Firefox may refuse tabs with dialogs or unload guards.
+    if (typeof gBrowser.prepareDiscardBrowser !== "function") {
+      log("Tab unloading skipped: session-state preparation is unavailable");
+      return false;
+    }
+
     try {
-      if (typeof gBrowser.prepareDiscardBrowser === "function") {
-        await gBrowser.prepareDiscardBrowser(tab);
-      }
+      await gBrowser.prepareDiscardBrowser(tab);
     } catch (error) {
-      log("Could not prepare tab for unloading", error);
+      // Do not discard if session state could not be flushed safely.
+      log("Could not prepare tab for unloading; keeping it loaded", error);
+      return false;
     }
 
     // Revalidate after the async session-state preparation.
