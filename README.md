@@ -17,13 +17,16 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 - Protects Zen Picture-in-Picture tabs, loading tabs, and tabs with active WebRTC streams or peer connections.
 - Requires Zen's WebRTC stream and active-peer-connection inspection APIs; if either is unavailable, the tab is skipped.
 - Can limit unloading to tabs whose Space ownership can be verified.
-- Can protect configured hostnames and all their subdomains.\n- Provides a per-tab **Keep Loaded** action in the tab context menu; this override lasts for the current browser window only.\n- Applies a configurable cooldown after a tab loads or is restored, preventing stale access timestamps from causing immediate unloading.
+- Can protect configured hostnames and all their subdomains.
+- Provides a per-tab **Keep Loaded** action in the tab context menu; this override lasts for the current browser window only.
+- Applies a configurable cooldown after a tab loads or is restored, preventing stale access timestamps from causing immediate unloading.
 - Skips Zen placeholder tabs and split-view tabs.
 - Uses native non-forced unloading; Firefox may refuse unsafe discards.
 - Revalidates eligibility, inactivity, preferences, and the loaded-tab floor after asynchronous session-state preparation.
 - Coalesces memory-pressure notifications that arrive during a normal unload pass.
 - Applies an exponential retry backoff after a failed or refused discard.
-- Offers a dry-run mode that logs eligible tabs without unloading them.\n- Exposes an opt-in bounded diagnostic history with stable event/reason codes; it never records page titles, URLs, or hostnames.
+- Offers a dry-run mode that logs eligible tabs without unloading them.
+- Exposes an opt-in bounded diagnostic history with stable event/reason codes; it never records page titles, URLs, or hostnames.
 - Settings are available through Sine.
 
 ## Install
@@ -48,8 +51,12 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 | Current Space only | Off | Requires a known active Space and matching tab Space ID |
 | Use browser discarded-tab appearance | On | Uses Firefox's native discarded-tab rendering |
 | Memory-pressure unloading | On | Allows an earlier pass after Firefox reports memory pressure |
-| Memory-pressure response | Balanced | Conservative waits at least 5 minutes; balanced uses the configured grace; aggressive uses 1 minute |\n| Memory-pressure grace period | 2 minutes | Configurable idle time used by the balanced policy |\n| Local diagnostics | Off | Keeps up to 100 privacy-safe event records in memory; cleared on mod/window teardown |
-| Protected hostnames | Empty | Comma-separated hostnames; exact domains and subdomains are protected |\n| Keep Loaded | Off per tab | Tab context-menu override; in-memory and per-window only |\n| Load/restore cooldown | 2 minutes | Prevents unloading shortly after a document load or session restore |
+| Memory-pressure response | Balanced | Conservative waits at least 5 minutes; balanced uses the configured grace; aggressive uses 1 minute |
+| Memory-pressure grace period | 2 minutes | Configurable idle time used by the balanced policy |
+| Local diagnostics | Off | Keeps up to 100 privacy-safe event records in memory; cleared on mod/window teardown |
+| Protected hostnames | Empty | Comma-separated hostnames; exact domains and subdomains are protected |
+| Keep Loaded | Off per tab | Tab context-menu override; in-memory and per-window only |
+| Load/restore cooldown | 2 minutes | Prevents unloading shortly after a document load or session restore |
 | Dry run | Off | Logs eligible candidates without preparing or unloading them |
 | Debug logging | Off | Logs decisions to the Browser Console without page content |
 
@@ -65,7 +72,9 @@ Memory-pressure unloading still respects every protection rule and the minimum-l
 - The audio/media preference controls the `soundplaying` and `activemedia-blocked` indicators. Zen does not expose a single verified, stable tab-level signal for every muted inline video playback state; this mod cannot promise to detect every silent video. Keep this limitation in mind.
 - A failed preparation or browser refusal triggers an exponential retry delay, starting at 30 seconds and capped at 30 minutes.
 - The mod never force-discards a page. Firefox may refuse to unload a tab when a dialog or another browser condition prevents safe discarding.
-- Per-tab Keep Loaded overrides are held in memory and intentionally do not claim to survive browser restart or session restoration.\n- The load/restore cooldown is per tab object; it is cleared naturally when the tab is closed or replaced.\n- The native discarded-tab UI is retained. This mod does not navigate a sleeping tab to a custom page, because doing so could replace the original URL or session restoration state.
+- Per-tab Keep Loaded overrides are held in memory and intentionally do not claim to survive browser restart or session restoration.
+- The load/restore cooldown is per tab object; it is cleared naturally when the tab is closed or replaced.
+- The native discarded-tab UI is retained. This mod does not navigate a sleeping tab to a custom page, because doing so could replace the original URL or session restoration state.
 
 ## Compatibility and verification
 
@@ -97,7 +106,9 @@ This is source-level evidence, not a runtime compatibility guarantee. The projec
 
 The main script is `zen-auto-sleep.uc.js`. Sine loads it in the browser window through `theme.json`.
 
-Enable **Keep local unload diagnostics history** to collect recent decisions, then inspect them in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. Check browser API support with `window.__zenAutoSleep.getCompatibility()`. The per-tab protection can also be controlled from the tab context menu (Keep Loaded / Allow Auto Sleep). When enabled, the history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. Each entry has a stable event/reason code alongside its human-readable reason. It contains no page URLs, hostnames, or titles.\n\nRun the automated tests with Node.js 22 or newer:
+Enable **Keep local unload diagnostics history** to collect recent decisions, then inspect them in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. Check browser API support with `window.__zenAutoSleep.getCompatibility()`. The per-tab protection can also be controlled from the tab context menu (Keep Loaded / Allow Auto Sleep). When enabled, the history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. Each entry has a stable event/reason code alongside its human-readable reason. It contains no page URLs, hostnames, or titles.
+
+Run the automated tests with Node.js 22 or newer:
 
 ```sh
 node --check zen-auto-sleep.uc.js
