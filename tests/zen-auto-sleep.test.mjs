@@ -799,6 +799,39 @@ test("large tab sets are scanned and unload within the configured cap", async ()
 });
 
 
+test("candidate ordering snapshots access timestamps instead of rereading them in the sort comparator", async () => {
+  let timestampReads = 0;
+  const tabs = Array.from({ length: 20 }, (_, index) => {
+    const tab = makeTab();
+    Object.defineProperty(tab, "lastAccessed", {
+      configurable: true,
+      get() {
+        timestampReads++;
+        return Date.now() - (index + 1) * MINUTE;
+      },
+    });
+    return tab;
+  });
+  tabs[0].selected = true;
+  tabs[1].pinned = true;
+  tabs[2].pinned = true;
+  const env = environment({
+    tabs,
+    preferences: {
+      "mod.zen-auto-sleep.minimum_loaded_tabs": 3,
+      "mod.zen-auto-sleep.max_unloads_per_check": 2,
+    },
+  });
+
+  await env.tick();
+
+  // 17 eligible candidates are read once for filtering and once for the
+  // ordering snapshot; the two attempted candidates are revalidated twice.
+  assert.equal(timestampReads, 17 + 17 + 4);
+  assert.equal(env.discardCalls, 2);
+  env.window.__zenAutoSleep.destroy();
+});
+
 test("performance smoke benchmark scales to 5000 tabs", async () => {
   const results = [];
   for (const size of [100, 1000, 5000]) {
