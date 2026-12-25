@@ -21,6 +21,8 @@
     fade_unloaded: true,
     memory_pressure: true,
     memory_pressure_grace_minutes: 2,
+    memory_pressure_policy: "balanced",
+    diagnostics: false,
     protected_hosts: "",
     dry_run: false,
     debug: false,
@@ -52,6 +54,7 @@
   const MAX_DIAGNOSTIC_EVENTS = 100;
 
   function recordDiagnostic(event, reason = "") {
+    if (!pref("diagnostics")) return;
     diagnosticHistory.push({
       time: Date.now(),
       event: String(event),
@@ -181,10 +184,12 @@
   }
 
   function minimumInactivityMs(memoryPressure) {
-    if (!memoryPressure) {
-      return clamp(pref("inactivity_minutes"), 1, 1440) * 60_000;
-    }
-    return clamp(pref("memory_pressure_grace_minutes"), 1, 60) * 60_000;
+    if (!memoryPressure) return clamp(pref("inactivity_minutes"), 1, 1440) * 60_000;
+    const configuredGrace = clamp(pref("memory_pressure_grace_minutes"), 1, 60);
+    const policy = pref("memory_pressure_policy");
+    const grace = policy === "conservative" ? Math.max(5, configuredGrace)
+      : policy === "aggressive" ? 1 : configuredGrace;
+    return grace * 60_000;
   }
 
   const failureCount = new WeakMap();
@@ -250,14 +255,15 @@
 
   let compatibilityWarningShown = false;
 
-  function hasNativeDiscardSupport() {
+  function compatibilityReport() {
     const missing = [];
-    if (typeof gBrowser.prepareDiscardBrowser !== "function") {
-      missing.push("gBrowser.prepareDiscardBrowser");
-    }
-    if (typeof gBrowser.discardBrowser !== "function") {
-      missing.push("gBrowser.discardBrowser");
-    }
+    if (typeof gBrowser.prepareDiscardBrowser !== "function") missing.push("gBrowser.prepareDiscardBrowser");
+    if (typeof gBrowser.discardBrowser !== "function") missing.push("gBrowser.discardBrowser");
+    return { supported: missing.length === 0, missing };
+  }
+
+  function hasNativeDiscardSupport() {
+    const { missing } = compatibilityReport();
     if (missing.length && !compatibilityWarningShown) {
       compatibilityWarningShown = true;
       console.warn(
@@ -284,6 +290,7 @@
     }
 
     try {
+      recordDiagnostic("preparation-started");
       await gBrowser.prepareDiscardBrowser(tab);
     } catch (error) {
       // Do not discard if session state could not be flushed safely.
@@ -339,11 +346,13 @@
   async function unloadInactive({ memoryPressure = false } = {}) {
     if (destroyed || !pref("enabled") || window.closed) return;
     if (!hasNativeDiscardSupport()) return;
+    if (memoryPressure) recordDiagnostic("memory-pressure-requested");
     if (running) {
       // A pressure event during a normal pass must not be lost. Events during
       // an existing pressure pass are already covered by that pass.
       if (memoryPressure && !runningMemoryPressure) {
         pendingMemoryPressure = true;
+        recordDiagnostic("memory-pressure-coalesced");
       }
       return;
     }
@@ -462,6 +471,9 @@
     destroy,
     getHistory() {
       return diagnosticHistory.map(entry => ({ ...entry }));
+    },
+    getCompatibility() {
+      return compatibilityReport();
     },
     clearHistory() {
       diagnosticHistory.length = 0;
