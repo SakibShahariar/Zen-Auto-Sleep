@@ -97,7 +97,7 @@ This is source-level evidence, not a runtime compatibility guarantee. The projec
 
 The main script is `zen-auto-sleep.uc.js`. Sine loads it in the browser window through `theme.json`.
 
-Enable **Keep local unload diagnostics history** to collect recent decisions, then inspect them in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. Check browser API support with `window.__zenAutoSleep.getCompatibility()`. The per-tab protection can also be controlled from the tab context menu (Keep Loaded / Allow Auto Sleep). When enabled, the history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. It contains no page URLs, hostnames, or titles.\n\nRun the automated tests with Node.js 22 or newer:
+Enable **Keep local unload diagnostics history** to collect recent decisions, then inspect them in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. Check browser API support with `window.__zenAutoSleep.getCompatibility()`. The per-tab protection can also be controlled from the tab context menu (Keep Loaded / Allow Auto Sleep). When enabled, the history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. Each entry has a stable event/reason code alongside its human-readable reason. It contains no page URLs, hostnames, or titles.\n\nRun the automated tests with Node.js 22 or newer:
 
 ```sh
 node --check zen-auto-sleep.uc.js
