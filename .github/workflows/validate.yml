@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, "audit/**"]
   pull_request:
     branches: [main]
 
@@ -21,7 +21,23 @@ jobs:
           node-version: 22
       - name: Check JavaScript syntax
         run: node --check zen-auto-sleep.uc.js
+      - name: Run regression tests
+        run: node --test tests/*.test.mjs
       - name: Validate Sine metadata and preferences
         run: |
-          node -e "JSON.parse(require('node:fs').readFileSync('theme.json', 'utf8'))"
-          node -e "JSON.parse(require('node:fs').readFileSync('preferences.json', 'utf8'))"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const manifest = JSON.parse(fs.readFileSync("theme.json", "utf8"));
+            const preferences = JSON.parse(fs.readFileSync("preferences.json", "utf8"));
+            if (!/^[0-9]+[.][0-9]+[.][0-9]+$/.test(manifest.version ?? "")) {
+              throw new Error("theme.json must contain a semantic version");
+            }
+            if (!Array.isArray(preferences)) throw new Error("preferences.json must be an array");
+            const properties = preferences.map(item => item.property);
+            if (properties.some(value => typeof value !== "string" || !value.startsWith("mod.zen-auto-sleep."))) {
+              throw new Error("Every preference must use the mod.zen-auto-sleep. prefix");
+            }
+            if (new Set(properties).size !== properties.length) {
+              throw new Error("Duplicate preference property");
+            }
+          '

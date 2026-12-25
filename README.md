@@ -1,22 +1,28 @@
 # Zen Auto Sleep
 
-> **Pre-release:** 0.1.0. This mod has not yet been runtime-tested in Zen Browser. Treat it as experimental until installation, unloading, protection rules, and tab restoration have been verified.
+> **Pre-release:** 0.2.0. This mod has not yet been runtime-tested in Zen Browser. Treat it as experimental until installation, unloading, protection rules, and tab restoration have been verified in the exact Zen release you use.
 
 A lightweight [Sine](https://github.com/CosmoCreeper/Sine) mod for Zen Browser that automatically unloads inactive tabs to reduce memory use and background CPU activity.
 
-Tabs remain visible in the tab strip. Their page is discarded using Firefox's native tab-unloading mechanism and reloads when selected again.
+Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-discard mechanism; selecting a discarded tab lets the browser restore it.
 
 ## Features
 
 - Automatically unloads tabs after a configurable inactivity period.
 - Checks periodically, with a configurable interval.
 - Responds to Firefox memory-pressure notifications.
-- Keeps the active tab and a configurable minimum number of tabs loaded.
-- Limits how many tabs are unloaded in one pass to avoid sudden disruption.
-- Protects pinned tabs and tabs playing audio or video by default.
-- Can limit unloading to the current Zen Space.
+- Keeps the active tab and a configurable minimum number of loaded tabs alive.
+- Limits successful unloads per pass.
+- Protects pinned tabs and, by default, tabs with active audio/media indicators.
+- Protects Zen tabs marked as Picture-in-Picture, sharing, or loading.
+- Uses Zen's exposed WebRTC stream and active-peer-connection checks when available.
+- Can limit unloading to tabs whose Space ownership can be verified.
 - Skips Zen placeholder tabs and split-view tabs.
-- Uses non-forced native unloading, allowing Firefox to refuse unsafe discards.
+- Uses native non-forced unloading; Firefox may refuse unsafe discards.
+- Revalidates eligibility, inactivity, preferences, and the loaded-tab floor after asynchronous session-state preparation.
+- Coalesces memory-pressure notifications that arrive during a normal unload pass.
+- Applies an exponential retry backoff after a failed or refused discard.
+- Offers a dry-run mode that logs eligible tabs without unloading them.
 - Settings are available through Sine.
 
 ## Install
@@ -32,28 +38,69 @@ Tabs remain visible in the tab strip. Their page is discarded using Firefox's na
 | Setting | Default | Description |
 | --- | ---: | --- |
 | Enable automatic tab unloading | On | Master switch |
-| Inactivity period | 15 minutes | How long a tab must remain unused before normal unloading |
+| Inactivity period | 15 minutes | Minimum idle time for normal unloading |
 | Check interval | 1 minute | How often the mod looks for eligible tabs |
-| Minimum loaded tabs | 3 | Prevents unloading below this number of loaded tabs |
-| Maximum unloads per check | 2 | Caps each scheduled unloading pass |
+| Minimum loaded tabs | 3 | Hard floor; checked again immediately before each discard |
+| Maximum unloads per check | 2 | Caps successful unloads in one pass |
 | Never unload pinned tabs | On | Protects pinned tabs |
-| Never unload tabs playing media | On | Protects tabs with active media indicators |
-| Current Space only | Off | Restricts automatic unloading to the active Space |
-| Fade unloaded tabs | On | Uses Firefox's discarded-tab appearance |
+| Never unload tabs playing media | On | Protects tabs with Zen's active media indicators |
+| Current Space only | Off | Requires a known active Space and matching tab Space ID |
+| Use browser discarded-tab appearance | On | Uses Firefox's native discarded-tab rendering |
 | Memory-pressure unloading | On | Allows an earlier pass after Firefox reports memory pressure |
-| Debug logging | Off | Logs decisions to the Browser Console |
+| Memory-pressure grace period | 2 minutes | Minimum idle time required for pressure-triggered unloading |
+| Dry run | Off | Logs eligible candidates without preparing or unloading them |
+| Debug logging | Off | Logs decisions to the Browser Console without page content |
 
-When memory pressure is reported, the inactivity grace period is reduced to two minutes. The minimum-loaded-tabs limit and all tab-protection rules still apply.
+Memory-pressure unloading still respects every protection rule and the minimum-loaded-tabs floor. Notifications arriving during a normal pass are coalesced into one follow-up pressure pass.
 
-## Safety behavior
+## Safety behavior and known limitations
 
-Zen Auto Sleep never unloads the selected tab, never force-discards a page, and rechecks a tab after preparing its session state. Firefox may refuse to unload a tab when it has an open dialog or another condition that prevents safe discarding.
+- A tab is checked again after `prepareDiscardBrowser()` resolves. If it became active, recently accessed, protected, moved out of the selected Space, or the mod was disabled, it is not discarded.
+- Missing or invalid access timestamps are treated as unknown and skipped; they are never treated as ancient.
+- Unknown Space ownership fails closed when **Current Space only** is enabled. Zen essential tabs are treated as shared across Spaces.
+- Picture-in-Picture, Zen's `sharing` state, active WebRTC streams, active peer connections, and tabs marked `busy` are protected when the corresponding browser checks are available. If an exposed WebRTC check throws, the tab is skipped.
+- The audio/media preference controls the `soundplaying` and `activemedia-blocked` indicators. Zen does not expose a single verified, stable tab-level signal for every muted inline video playback state; this mod cannot promise to detect every silent video. Keep this limitation in mind.
+- A failed preparation or browser refusal triggers an exponential retry delay, starting at 30 seconds and capped at 30 minutes.
+- The mod never force-discards a page. Firefox may refuse to unload a tab when a dialog or another browser condition prevents safe discarding.
+- The native discarded-tab UI is retained. This mod does not navigate a sleeping tab to a custom page, because doing so could replace the original URL or session restoration state.
 
-The mod relies on browser-chrome APIs and some Zen-specific tab attributes. Zen or Firefox updates may change these internals. If unloading stops working after an update, enable debug logging and report the Zen version and relevant Browser Console output.
+## Compatibility and verification
+
+The implementation was source-audited against Zen's public `dev` branch on 2026-12-25 for the following internal signals:
+
+- `gZenWorkspaces.activeWorkspace` and `zen-workspace-id`.
+- `zen-essential`, `pictureinpicture`, `sharing`, and `busy` tab state.
+- `window.webrtcUI.browserHasStreams(browser)`.
+- `browser.browsingContext.currentWindowGlobal.hasActivePeerConnections()`.
+- Zen's native discarded-tab wireframe behavior.
+
+This is source-level evidence, not a runtime compatibility guarantee. The project still needs manual verification in the exact stable Zen build and operating systems it claims to support. Zen or Firefox updates may change browser-chrome APIs.
+
+### Manual runtime verification matrix
+
+| Scenario | Status |
+| --- | --- |
+| Sine installation and startup | Not yet runtime-verified |
+| Normal idle-tab unloading | Not yet runtime-verified |
+| Native tab restoration and session state | Not yet runtime-verified |
+| Audio, PiP, sharing, and WebRTC protection | Not yet runtime-verified |
+| Current-Space filtering | Not yet runtime-verified |
+| Memory-pressure follow-up behavior | Covered by automated mock tests; runtime unverified |
+| Sine reload and duplicate initialization | Not yet runtime-verified |
+| Large tab counts and real memory impact | Not yet runtime-verified |
 
 ## Development
 
 The main script is `zen-auto-sleep.uc.js`. Sine loads it in the browser window through `theme.json`.
+
+Run the automated tests with Node.js 22 or newer:
+
+```sh
+node --check zen-auto-sleep.uc.js
+node --test tests/*.test.mjs
+```
+
+The tests use a mocked browser environment. They validate policy and race handling but do not replace testing in Zen itself.
 
 ## License
 

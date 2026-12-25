@@ -1,0 +1,277 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const source = fs.readFileSync(path.join(root, "zen-auto-sleep.uc.js"), "utf8");
+const MINUTE = 60_000;
+
+function makeTab({ ageMs = 20 * MINUTE, attributes = [], workspace = "space-a", timestamp = true } = {}) {
+  const attrs = new Set(attributes);
+  const values = new Map();
+  if (workspace !== null) values.set("zen-workspace-id", workspace);
+  return {
+    isConnected: true,
+    closing: false,
+    selected: false,
+    pinned: false,
+    linkedPanel: "panel",
+    lastAccessed: timestamp ? Date.now() - ageMs : 0,
+    _lastAccessed: undefined,
+    linkedBrowser: {
+      browsingContext: {
+        currentWindowGlobal: {
+          hasActivePeerConnections: () => false,
+        },
+      },
+    },
+    hasAttribute(name) { return attrs.has(name); },
+    getAttribute(name) { return values.get(name) ?? null; },
+    setAttribute(name, value) { attrs.add(name); values.set(name, String(value)); },
+    removeAttribute(name) { attrs.delete(name); values.delete(name); },
+  };
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
+  const prefs = new Map(Object.entries(preferences));
+  const timers = { interval: null, startup: null };
+  let memoryObserver = null;
+  let prepareCalls = 0;
+  let discardCalls = 0;
+  const messages = [];
+
+  const gBrowser = {
+    tabs,
+    selectedTab: tabs.find(tab => tab.selected) ?? null,
+    splitViewBrowsers: [],
+    async prepareDiscardBrowser(tab) {
+      prepareCalls++;
+      if (prepare) return prepare(tab);
+    },
+    discardBrowser(tab, options) {
+      discardCalls++;
+      if (discard) return discard(tab, options);
+      tab.linkedPanel = null;
+      return true;
+    },
+  };
+
+  const window = {
+    closed: false,
+    gZenWorkspaces: { activeWorkspace: "space-a" },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const Services = {
+    prefs: {
+      getBoolPref(name, fallback) { return prefs.has(name) ? prefs.get(name) : fallback; },
+      getIntPref(name, fallback) { return prefs.has(name) ? prefs.get(name) : fallback; },
+      addObserver() {},
+      removeObserver() {},
+    },
+    obs: {
+      addObserver(observer, topic) {
+        if (topic === "memory-pressure") memoryObserver = observer;
+      },
+      removeObserver(observer) {
+        if (memoryObserver === observer) memoryObserver = null;
+      },
+    },
+  };
+
+  const context = {
+    window,
+    gBrowser,
+    Services,
+    console: {
+      log(...args) { messages.push(args); },
+      warn(...args) { messages.push(args); },
+      error(...args) { messages.push(args); },
+    },
+    setInterval(callback) { timers.interval = callback; return 1; },
+    clearInterval() {},
+    setTimeout(callback) { timers.startup = callback; return 2; },
+    clearTimeout() {},
+    Promise,
+    WeakMap,
+    Date,
+    Math,
+    Number,
+    Array,
+    Object,
+  };
+
+  vm.runInNewContext(source, context, { filename: "zen-auto-sleep.uc.js" });
+
+  return {
+    window,
+    gBrowser,
+    prefs,
+    messages,
+    timers,
+    get prepareCalls() { return prepareCalls; },
+    get discardCalls() { return discardCalls; },
+    async tick() { return timers.interval?.(); },
+    pressure() { memoryObserver?.(); },
+  };
+}
+
+function fourTabs(candidateOptions = {}) {
+  const tabs = [makeTab(), makeTab(), makeTab(), makeTab(candidateOptions)];
+  // Keep three loaded tabs outside the candidate set, so the fourth tab is
+  // the only one eligible while the minimum-loaded-tabs default remains 3.
+  tabs[0].selected = true;
+  tabs[0].pinned = true;
+  tabs[1].pinned = true;
+  tabs[2].pinned = true;
+  return tabs;
+}
+
+test("unloads an eligible inactive tab using native non-forced discard", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
+  assert.equal(env.discardCalls, 1);
+  assert.equal(tabs[3].linkedPanel, null);
+});
+
+test("unknown or invalid access timestamps are not treated as old", async () => {
+  const tabs = fourTabs({ timestamp: false });
+  const env = environment({ tabs });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.discardCalls, 0);
+});
+
+test("rechecks inactivity after asynchronous preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].lastAccessed = Date.now();
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("rechecks the master switch after asynchronous preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.prefs.set("mod.zen-auto-sleep.enabled", false);
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("rechecks the loaded-tab floor after asynchronous preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[1].linkedPanel = null;
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("fails closed when current-Space ownership is unknown", async () => {
+  const tabs = fourTabs({ workspace: null });
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.current_space_only": true },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+});
+
+test("protects PiP, sharing, and busy tabs", async () => {
+  for (const attribute of ["pictureinpicture", "sharing", "busy"]) {
+    const tabs = fourTabs({ attributes: [attribute] });
+    const env = environment({ tabs });
+    await env.tick();
+    assert.equal(env.prepareCalls, 0, attribute);
+  }
+});
+
+test("protects tabs with active WebRTC streams or peer connections", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  env.window.webrtcUI = { browserHasStreams: () => true };
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+
+  const tabs2 = fourTabs();
+  tabs2[3].linkedBrowser.browsingContext.currentWindowGlobal
+    .hasActivePeerConnections = () => true;
+  const env2 = environment({ tabs: tabs2 });
+  await env2.tick();
+  assert.equal(env2.prepareCalls, 0);
+});
+
+test("coalesces pressure events during a normal pass into one follow-up pass", async () => {
+  const gate = deferred();
+  const tabs = [makeTab(), makeTab(), makeTab(), makeTab(), makeTab(), makeTab()];
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.max_unloads_per_check": 1 },
+    prepare: () => env.prepareCalls === 1 ? gate.promise : Promise.resolve(),
+  });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.pressure();
+  env.pressure();
+  env.pressure();
+  gate.resolve();
+  await pending;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.discardCalls, 2);
+});
+
+test("dry-run logs candidates without preparing or discarding", async () => {
+  const tabs = fourTabs();
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.dry_run": true, "mod.zen-auto-sleep.debug": true },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.discardCalls, 0);
+  assert.ok(env.messages.some(args => args.join(" ").includes("Dry run")));
+});
+
+test("backs off after the browser refuses a discard", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs, discard: () => false });
+  await env.tick();
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
+  assert.equal(env.discardCalls, 1);
+});
+
+test("shutdown during preparation prevents discard", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.window.__zenAutoSleep.destroy();
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});

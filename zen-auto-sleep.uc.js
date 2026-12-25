@@ -20,6 +20,8 @@
     current_space_only: false,
     fade_unloaded: true,
     memory_pressure: true,
+    memory_pressure_grace_minutes: 2,
+    dry_run: false,
     debug: false,
   };
 
@@ -55,24 +57,30 @@
       return tab.hasAttribute("split-view") ||
         !!gBrowser.splitViewBrowsers?.includes(tab.linkedBrowser);
     } catch (_) {
-      return false;
+      return true;
     }
   }
 
   function activeSpaceId() {
     try {
       const workspace = window.gZenWorkspaces?.activeWorkspace;
-      return typeof workspace === "string" ? workspace : workspace?.uuid ?? null;
+      const id = typeof workspace === "string" ? workspace : workspace?.uuid;
+      return typeof id === "string" && id.length ? id : null;
     } catch (_) {
       return null;
     }
   }
 
   function belongsToActiveSpace(tab) {
+    // Zen essential tabs are intentionally shared by every Space.
+    if (tab.hasAttribute("zen-essential")) return true;
+
     const id = activeSpaceId();
-    if (!id || tab.hasAttribute("zen-essential")) return true;
+    if (!id) return false;
+
     const tabSpace = tab.getAttribute("zen-workspace-id");
-    return !tabSpace || tabSpace === id;
+    return typeof tabSpace === "string" && tabSpace.length > 0 &&
+      tabSpace === id;
   }
 
   function isPlayingMedia(tab) {
@@ -80,21 +88,63 @@
       tab.hasAttribute("activemedia-blocked");
   }
 
-  function isEligible(tab) {
-    if (!tab || !tab.isConnected || tab.closing || tab.selected ||
-        tab === gBrowser.selectedTab || !tab.linkedPanel) {
+  function hasActiveSharingOrRealtimeActivity(tab) {
+    try {
+      // These attributes are used by Zen's own tab/workspace logic.
+      if (
+        tab.hasAttribute("pictureinpicture") ||
+        tab.hasAttribute("sharing") ||
+        tab.hasAttribute("busy")
+      ) {
+        return true;
+      }
+
+      // Zen's site-data UI exposes active sharing state on the tab.
+      const sharingState = tab._sharingState;
+      if (
+        sharingState &&
+        (sharingState.geo || sharingState.xr ||
+          Object.values(sharingState.webRTC || {}).some(Boolean))
+      ) {
+        return true;
+      }
+
+      const browser = tab.linkedBrowser;
+      if (!browser) return true;
+
+      // Use the same browser-provided checks used by Zen's own workspace
+      // close-safety logic. If an exposed check throws, fail closed.
+      if (typeof window.webrtcUI?.browserHasStreams === "function") {
+        if (window.webrtcUI.browserHasStreams(browser)) return true;
+      }
+
+      const currentWindowGlobal =
+        browser.browsingContext?.currentWindowGlobal;
+      if (
+        typeof currentWindowGlobal?.hasActivePeerConnections === "function" &&
+        currentWindowGlobal.hasActivePeerConnections()
+      ) {
+        return true;
+      }
+
       return false;
+    } catch (_) {
+      // An inaccessible activity state is not proof that a tab is safe.
+      return true;
     }
-    if (isPlaceholder(tab) || isSplitView(tab)) return false;
-    if (pref("skip_pinned") && tab.pinned) return false;
-    if (pref("skip_playing_media") && isPlayingMedia(tab)) return false;
-    if (pref("current_space_only") && !belongsToActiveSpace(tab)) return false;
-    return true;
   }
 
   function lastAccessed(tab) {
-    const value = Number(tab.lastAccessed ?? tab._lastAccessed ?? 0);
-    return Number.isFinite(value) ? value : 0;
+    // Unknown timestamps must never be interpreted as ancient activity.
+    for (const property of ["lastAccessed", "_lastAccessed"]) {
+      try {
+        const value = tab[property];
+        if (value === null || value === undefined || value === "") continue;
+        const timestamp = Number(value);
+        if (Number.isFinite(timestamp) && timestamp > 0) return timestamp;
+      } catch (_) {}
+    }
+    return null;
   }
 
   function loadedTabs() {
@@ -104,7 +154,74 @@
     );
   }
 
-  async function discard(tab) {
+  function minimumInactivityMs(memoryPressure) {
+    if (!memoryPressure) {
+      return clamp(pref("inactivity_minutes"), 1, 1440) * 60_000;
+    }
+    return clamp(pref("memory_pressure_grace_minutes"), 1, 60) * 60_000;
+  }
+
+  const failureCount = new WeakMap();
+  const retryAfter = new WeakMap();
+
+  function failureBackoffActive(tab, now) {
+    return (retryAfter.get(tab) || 0) > now;
+  }
+
+  function recordDiscardFailure(tab) {
+    const failures = Math.min(6, (failureCount.get(tab) || 0) + 1);
+    failureCount.set(tab, failures);
+    const delay = Math.min(30 * 60_000, 30_000 * (2 ** (failures - 1)));
+    retryAfter.set(tab, Date.now() + delay);
+  }
+
+  function clearDiscardFailure(tab) {
+    failureCount.delete(tab);
+    retryAfter.delete(tab);
+  }
+
+  function skipReason(tab, memoryPressure, now = Date.now()) {
+    if (destroyed || window.closed) return "window is shutting down";
+    if (!pref("enabled")) return "automatic unloading is disabled";
+    if (!tab || !tab.isConnected || tab.closing ||
+        tab.selected || tab === gBrowser.selectedTab || !tab.linkedPanel) {
+      return "tab is no longer loaded or eligible";
+    }
+    if (isPlaceholder(tab)) return "Zen placeholder tab";
+    if (isSplitView(tab)) return "split-view tab";
+    if (pref("skip_pinned") && tab.pinned) return "pinned tab";
+    if (pref("skip_playing_media") && isPlayingMedia(tab)) {
+      return "media playback protection";
+    }
+    if (hasActiveSharingOrRealtimeActivity(tab)) {
+      return "active PiP, sharing, loading, or real-time activity";
+    }
+    if (pref("current_space_only") && !belongsToActiveSpace(tab)) {
+      return "tab is not verifiably in the active Space";
+    }
+
+    const accessed = lastAccessed(tab);
+    if (accessed === null) return "last-access timestamp is unavailable";
+    if (now - accessed < minimumInactivityMs(memoryPressure)) {
+      return "tab has not been inactive long enough";
+    }
+    if (failureBackoffActive(tab, now)) {
+      return "temporary backoff after a previous discard failure";
+    }
+    const keepLoaded = clamp(pref("minimum_loaded_tabs"), 1, 100);
+    if (loadedTabs().length <= keepLoaded) {
+      return "minimum loaded-tab limit reached";
+    }
+    return null;
+  }
+
+  async function discard(tab, memoryPressure) {
+    const initialReason = skipReason(tab, memoryPressure);
+    if (initialReason) {
+      log("Keeping tab:", initialReason);
+      return false;
+    }
+
     // Never force-discard: Firefox may refuse tabs with dialogs or unload guards.
     if (typeof gBrowser.prepareDiscardBrowser !== "function") {
       log("Tab unloading skipped: session-state preparation is unavailable");
@@ -115,57 +232,96 @@
       await gBrowser.prepareDiscardBrowser(tab);
     } catch (error) {
       // Do not discard if session state could not be flushed safely.
+      recordDiscardFailure(tab);
       log("Could not prepare tab for unloading; keeping it loaded", error);
       return false;
     }
 
-    // Revalidate after the async session-state preparation.
-    if (destroyed || !isEligible(tab)) return false;
+    // Re-evaluate every mutable policy decision after asynchronous preparation:
+    // activity, preferences, Space ownership, backoff, and the loaded-tab floor.
+    const finalReason = skipReason(tab, memoryPressure);
+    if (finalReason) {
+      log("Keeping tab after preparation:", finalReason);
+      return false;
+    }
 
     try {
-      return gBrowser.discardBrowser(tab, {
+      const discarded = gBrowser.discardBrowser(tab, {
         forceDiscard: false,
         renderDiscarded: pref("fade_unloaded"),
         skipOnClose: true,
       }) === true;
+      if (discarded) {
+        clearDiscardFailure(tab);
+      } else {
+        recordDiscardFailure(tab);
+        log("Browser declined to discard tab; applying retry backoff");
+      }
+      return discarded;
     } catch (error) {
+      recordDiscardFailure(tab);
       console.warn(TAG, "Tab unloading failed", error);
       return false;
     }
   }
 
   let running = false;
+  let runningMemoryPressure = false;
+  let pendingMemoryPressure = false;
   let destroyed = false;
   let timer = null;
   let startupCheck = null;
 
   async function unloadInactive({ memoryPressure = false } = {}) {
-    if (destroyed || running || !pref("enabled") || window.closed) return;
+    if (destroyed || !pref("enabled") || window.closed) return;
+    if (running) {
+      // A pressure event during a normal pass must not be lost. Events during
+      // an existing pressure pass are already covered by that pass.
+      if (memoryPressure && !runningMemoryPressure) {
+        pendingMemoryPressure = true;
+      }
+      return;
+    }
+
     running = true;
+    runningMemoryPressure = memoryPressure;
 
     try {
-      const now = Date.now();
-      const inactivityMs = clamp(pref("inactivity_minutes"), 1, 1440) * 60_000;
-      const pressureGraceMs = 2 * 60_000;
-      const minimumAge = memoryPressure ? pressureGraceMs : inactivityMs;
-      const keepLoaded = clamp(pref("minimum_loaded_tabs"), 1, 100);
-      const maxPerCheck = clamp(pref("max_unloads_per_check"), 1, 50);
-      const loaded = loadedTabs();
-
-      // Keep the active tab and a configurable number of loaded tabs alive.
-      const available = Math.max(0, loaded.length - keepLoaded);
-      const limit = Math.min(maxPerCheck, available);
-      if (!limit) return;
-
-      const candidates = loaded
-        .filter(isEligible)
-        .filter(tab => now - lastAccessed(tab) >= minimumAge)
+      const candidates = loadedTabs()
+        .filter(tab => {
+          const reason = skipReason(tab, memoryPressure);
+          if (reason) log("Skipping tab:", reason);
+          return !reason;
+        })
         .sort((a, b) => lastAccessed(a) - lastAccessed(b));
 
       let unloaded = 0;
+      let planned = 0;
+
       for (const tab of candidates) {
-        if (destroyed || unloaded >= limit) break;
-        if (await discard(tab)) unloaded++;
+        if (destroyed || !pref("enabled") || window.closed) break;
+
+        const maxPerCheck = clamp(pref("max_unloads_per_check"), 1, 50);
+        if (planned >= maxPerCheck) break;
+
+        const reason = skipReason(tab, memoryPressure);
+        if (reason) {
+          log("Skipping candidate:", reason);
+          continue;
+        }
+
+        // Dry-run uses the same policy and per-pass budget but never prepares
+        // or discards a browser.
+        if (pref("dry_run")) {
+          planned++;
+          log("Dry run: would unload an eligible inactive tab");
+          continue;
+        }
+
+        if (await discard(tab, memoryPressure)) {
+          unloaded++;
+          planned++;
+        }
       }
 
       if (unloaded) {
@@ -176,6 +332,17 @@
       console.error(TAG, "Automatic unloading failed", error);
     } finally {
       running = false;
+      runningMemoryPressure = false;
+
+      if (
+        pendingMemoryPressure && !destroyed && pref("enabled") &&
+        pref("memory_pressure")
+      ) {
+        pendingMemoryPressure = false;
+        Promise.resolve().then(() => unloadInactive({ memoryPressure: true }));
+      } else {
+        pendingMemoryPressure = false;
+      }
     }
   }
 
@@ -200,6 +367,7 @@
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    pendingMemoryPressure = false;
     if (timer !== null) clearInterval(timer);
     if (startupCheck !== null) clearTimeout(startupCheck);
     timer = null;
