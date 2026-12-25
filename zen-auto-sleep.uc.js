@@ -55,9 +55,8 @@
   const MAX_DIAGNOSTIC_EVENTS = 100;
   const keepLoadedTabs = new WeakSet();
   const cooldownUntil = new WeakMap();
-  const watchedBrowsers = new WeakSet();
   const TAB_MENU_ITEM_ID = "zen-auto-sleep-keep-loaded";
-  const browserLifecycleListeners = [];
+  const browserLifecycleListeners = new Map();
   let tabMenuItem = null;
   let tabContextMenu = null;
   let tabMenuPopupHandler = null;
@@ -108,14 +107,24 @@
 
   function watchTabLifecycle(tab) {
     const browser = tab?.linkedBrowser;
-    if (!browser || watchedBrowsers.has(browser)) return;
-    watchedBrowsers.add(browser);
+    if (!browser || browserLifecycleListeners.has(browser)) return;
     const protect = () => cooldownUntil.set(tab, Date.now() + clamp(pref("cooldown_minutes"), 1, 30) * 60_000);
     try {
       browser.addEventListener?.("load", protect, true);
       browser.addEventListener?.("pageshow", protect, true);
-      browserLifecycleListeners.push([browser, protect]);
+      browserLifecycleListeners.set(browser, protect);
     } catch (_) {}
+  }
+
+  function onTabClosed(event) {
+    const browser = event?.target?.linkedBrowser;
+    const listener = browser && browserLifecycleListeners.get(browser);
+    if (!listener) return;
+    try {
+      browser.removeEventListener?.("load", listener, true);
+      browser.removeEventListener?.("pageshow", listener, true);
+    } catch (_) {}
+    browserLifecycleListeners.delete(browser);
   }
 
   function onTabRestored(event) {
@@ -215,11 +224,23 @@
     return tab.hasAttribute("soundplaying") ||
       tab.hasAttribute("activemedia-blocked");
   }
+  let protectedHostsSource = null;
+  let protectedHostsCache = [];
+
+  function protectedHosts() {
+    const source = pref("protected_hosts");
+    if (source !== protectedHostsSource) {
+      protectedHostsSource = source;
+      protectedHostsCache = source
+        .split(/[\s,;]+/)
+        .map(value => value.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, ""))
+        .filter(Boolean);
+    }
+    return protectedHostsCache;
+  }
+
   function isProtectedHost(tab) {
-    const patterns = pref("protected_hosts")
-      .split(/[\s,;]+/)
-      .map(value => value.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, ""))
-      .filter(Boolean);
+    const patterns = protectedHosts();
     if (!patterns.length) return false;
 
     try {
@@ -281,12 +302,26 @@
     return null;
   }
 
-  function loadedTabs() {
-    return Array.from(gBrowser.tabs).filter(tab => {
-      watchTabLifecycle(tab);
-      return tab.isConnected && !tab.closing && !!tab.linkedPanel &&
+  function isLoadedTab(tab) {
+    return tab.isConnected && !tab.closing && !!tab.linkedPanel &&
       !isPlaceholder(tab) && !isSplitView(tab);
-    });
+  }
+
+  function loadedTabs() {
+    const result = [];
+    for (const tab of gBrowser.tabs) {
+      watchTabLifecycle(tab);
+      if (isLoadedTab(tab)) result.push(tab);
+    }
+    return result;
+  }
+
+  function countLoadedTabs() {
+    let count = 0;
+    for (const tab of gBrowser.tabs) {
+      if (isLoadedTab(tab)) count++;
+    }
+    return count;
   }
 
   function minimumInactivityMs(memoryPressure) {
@@ -354,7 +389,7 @@
     }
     if (checkLoadedFloor) {
       const keepLoaded = clamp(pref("minimum_loaded_tabs"), 1, 100);
-      if (loadedTabs().length <= keepLoaded) {
+      if (countLoadedTabs() <= keepLoaded) {
         return "minimum loaded-tab limit reached";
       }
     }
@@ -381,7 +416,9 @@
   }
 
   function hasNativeDiscardSupport() {
-    const { missing } = compatibilityReport();
+    const missing = [];
+    if (typeof gBrowser.prepareDiscardBrowser !== "function") missing.push("gBrowser.prepareDiscardBrowser");
+    if (typeof gBrowser.discardBrowser !== "function") missing.push("gBrowser.discardBrowser");
     if (missing.length && !compatibilityWarningShown) {
       compatibilityWarningShown = true;
       console.warn(
@@ -569,6 +606,7 @@
     startupCheck = null;
     try {
       gBrowser.tabContainer?.removeEventListener("SSTabRestored", onTabRestored, true);
+      gBrowser.tabContainer?.removeEventListener("TabClose", onTabClosed, true);
     } catch (_) {}
     removeTabContextMenuItem();
     for (const [browser, listener] of browserLifecycleListeners) {
@@ -577,7 +615,7 @@
         browser.removeEventListener?.("pageshow", listener, true);
       } catch (_) {}
     }
-    browserLifecycleListeners.length = 0;
+    browserLifecycleListeners.clear();
     try {
       Services.obs.removeObserver(onMemoryPressure, "memory-pressure");
     } catch (_) {}
@@ -615,6 +653,7 @@
 
   Services.obs.addObserver(onMemoryPressure, "memory-pressure");
   gBrowser.tabContainer?.addEventListener("SSTabRestored", onTabRestored, true);
+  gBrowser.tabContainer?.addEventListener("TabClose", onTabClosed, true);
   mountTabContextMenuItem();
   Services.prefs.addObserver(PREF, onPreferenceChanged);
   window.addEventListener("unload", destroy, { once: true });
