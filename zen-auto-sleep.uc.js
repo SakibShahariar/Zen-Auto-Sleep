@@ -367,7 +367,17 @@
     const missing = [];
     if (typeof gBrowser.prepareDiscardBrowser !== "function") missing.push("gBrowser.prepareDiscardBrowser");
     if (typeof gBrowser.discardBrowser !== "function") missing.push("gBrowser.discardBrowser");
-    return { supported: missing.length === 0, missing };
+    const peerConnectionInspector = Array.from(gBrowser.tabs).some(tab => typeof tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.hasActivePeerConnections === "function");
+    return {
+      supported: missing.length === 0,
+      missing,
+      browserVersion: Services.appinfo?.version ?? "unknown",
+      platformVersion: Services.appinfo?.platformVersion ?? "unknown",
+      safetyInspection: {
+        webrtcStreams: typeof window.webrtcUI?.browserHasStreams === "function",
+        peerConnections: peerConnectionInspector,
+      },
+    };
   }
 
   function hasNativeDiscardSupport() {
