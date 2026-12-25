@@ -15,7 +15,7 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 - Limits successful unloads per pass.
 - Protects pinned tabs and, by default, tabs with active audio/media indicators.
 - Protects Zen tabs marked as Picture-in-Picture, sharing, or loading.
-- Uses Zen's exposed WebRTC stream and active-peer-connection checks when available.
+- Requires Zen's WebRTC stream and active-peer-connection inspection APIs; if either is unavailable, the tab is skipped.
 - Can limit unloading to tabs whose Space ownership can be verified.
 - Skips Zen placeholder tabs and split-view tabs.
 - Uses native non-forced unloading; Firefox may refuse unsafe discards.
@@ -58,7 +58,7 @@ Memory-pressure unloading still respects every protection rule and the minimum-l
 - A tab is checked again after `prepareDiscardBrowser()` resolves. If it became active, recently accessed, protected, moved out of the selected Space, or the mod was disabled, it is not discarded.
 - Missing or invalid access timestamps are treated as unknown and skipped; they are never treated as ancient.
 - Unknown Space ownership fails closed when **Current Space only** is enabled. Zen essential tabs are treated as shared across Spaces.
-- Picture-in-Picture, Zen's `sharing` state, active WebRTC streams, active peer connections, and tabs marked `busy` are protected when the corresponding browser checks are available. If an exposed WebRTC check throws, the tab is skipped.
+- Picture-in-Picture, Zen's `sharing` state, active WebRTC streams, active peer connections, and tabs marked `busy` are protected. If either required WebRTC inspection API is unavailable or throws, the tab is skipped.
 - The audio/media preference controls the `soundplaying` and `activemedia-blocked` indicators. Zen does not expose a single verified, stable tab-level signal for every muted inline video playback state; this mod cannot promise to detect every silent video. Keep this limitation in mind.
 - A failed preparation or browser refusal triggers an exponential retry delay, starting at 30 seconds and capped at 30 minutes.
 - The mod never force-discards a page. Firefox may refuse to unload a tab when a dialog or another browser condition prevents safe discarding.
@@ -72,6 +72,7 @@ The implementation was source-audited against Zen's public `dev` branch on 2026-
 - `zen-essential`, `pictureinpicture`, `sharing`, and `busy` tab state.
 - `window.webrtcUI.browserHasStreams(browser)`.
 - `browser.browsingContext.currentWindowGlobal.hasActivePeerConnections()`.
+- Startup feature detection for the native prepare/discard APIs; unloading is disabled if either is missing.
 - Zen's native discarded-tab wireframe behavior.
 
 This is source-level evidence, not a runtime compatibility guarantee. The project still needs manual verification in the exact stable Zen build and operating systems it claims to support. Zen or Firefox updates may change browser-chrome APIs.

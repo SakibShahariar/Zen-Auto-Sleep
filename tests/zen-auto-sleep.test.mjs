@@ -67,6 +67,7 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
 
   const window = {
     closed: false,
+    webrtcUI: { browserHasStreams: () => false },
     gZenWorkspaces: { activeWorkspace: "space-a" },
     addEventListener() {},
     removeEventListener() {},
@@ -368,4 +369,23 @@ test("honors the configurable memory-pressure grace period", async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(env.prepareCalls, 0);
   assert.equal(env.discardCalls, 0);
+});
+
+
+test("fails closed when the WebRTC inspection API is unavailable", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  delete env.window.webrtcUI;
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+});
+
+test("disables unloading when native discard APIs are unavailable", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  delete env.gBrowser.discardBrowser;
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.discardCalls, 0);
+  assert.ok(env.messages.some(args => args.join(" ").includes("required browser APIs")));
 });

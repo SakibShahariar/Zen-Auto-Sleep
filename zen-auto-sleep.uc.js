@@ -112,22 +112,21 @@
       const browser = tab.linkedBrowser;
       if (!browser) return true;
 
-      // Use the same browser-provided checks used by Zen's own workspace
-      // close-safety logic. If an exposed check throws, fail closed.
-      if (typeof window.webrtcUI?.browserHasStreams === "function") {
-        if (window.webrtcUI.browserHasStreams(browser)) return true;
+      // Zen's own workspace close-safety logic uses both checks. If either
+      // API is unavailable, we cannot establish that the tab is safe.
+      if (typeof window.webrtcUI?.browserHasStreams !== "function") {
+        return true;
       }
+      if (window.webrtcUI.browserHasStreams(browser)) return true;
 
       const currentWindowGlobal =
         browser.browsingContext?.currentWindowGlobal;
       if (
-        typeof currentWindowGlobal?.hasActivePeerConnections === "function" &&
-        currentWindowGlobal.hasActivePeerConnections()
+        typeof currentWindowGlobal?.hasActivePeerConnections !== "function"
       ) {
         return true;
       }
-
-      return false;
+      return currentWindowGlobal.hasActivePeerConnections();
     } catch (_) {
       // An inaccessible activity state is not proof that a tab is safe.
       return true;
@@ -215,6 +214,27 @@
     return null;
   }
 
+  let compatibilityWarningShown = false;
+
+  function hasNativeDiscardSupport() {
+    const missing = [];
+    if (typeof gBrowser.prepareDiscardBrowser !== "function") {
+      missing.push("gBrowser.prepareDiscardBrowser");
+    }
+    if (typeof gBrowser.discardBrowser !== "function") {
+      missing.push("gBrowser.discardBrowser");
+    }
+    if (missing.length && !compatibilityWarningShown) {
+      compatibilityWarningShown = true;
+      console.warn(
+        TAG,
+        "Automatic unloading disabled; required browser APIs are unavailable:",
+        missing.join(", ")
+      );
+    }
+    return missing.length === 0;
+  }
+
   async function discard(tab, memoryPressure) {
     const initialReason = skipReason(tab, memoryPressure);
     if (initialReason) {
@@ -274,6 +294,7 @@
 
   async function unloadInactive({ memoryPressure = false } = {}) {
     if (destroyed || !pref("enabled") || window.closed) return;
+    if (!hasNativeDiscardSupport()) return;
     if (running) {
       // A pressure event during a normal pass must not be lost. Events during
       // an existing pressure pass are already covered by that pass.
