@@ -275,3 +275,97 @@ test("shutdown during preparation prevents discard", async () => {
   await pending;
   assert.equal(env.discardCalls, 0);
 });
+
+
+test("uses the fallback access timestamp when the primary value is invalid", async () => {
+  const tabs = fourTabs({ timestamp: false });
+  tabs[3].lastAccessed = Number.NaN;
+  tabs[3]._lastAccessed = Date.now() - 20 * MINUTE;
+  const env = environment({ tabs });
+  await env.tick();
+  assert.equal(env.discardCalls, 1);
+});
+
+test("skips negative, infinite, and non-numeric access timestamps", async () => {
+  for (const timestamp of [-1, Number.POSITIVE_INFINITY, Number.NaN, "not-a-time"]) {
+    const tabs = fourTabs({ timestamp: false });
+    tabs[3].lastAccessed = timestamp;
+    const env = environment({ tabs });
+    await env.tick();
+    assert.equal(env.prepareCalls, 0, String(timestamp));
+  }
+});
+
+test("rechecks a changed inactivity threshold after preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.prefs.set("mod.zen-auto-sleep.inactivity_minutes", 1440);
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("does not discard a tab closed during preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].isConnected = false;
+  tabs[3].closing = true;
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("rechecks active-Space ownership after preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.current_space_only": true },
+    prepare: () => gate.promise,
+  });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.window.gZenWorkspaces.activeWorkspace = "space-b";
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("fails closed if a WebRTC safety check throws", async () => {
+  const tabs = fourTabs();
+  tabs[3].linkedBrowser.browsingContext.currentWindowGlobal
+    .hasActivePeerConnections = () => { throw new Error("unavailable"); };
+  const env = environment({ tabs });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+});
+
+test("does not discard when session-state preparation rejects", async () => {
+  const tabs = fourTabs();
+  const env = environment({
+    tabs,
+    prepare: async () => { throw new Error("session flush failed"); },
+  });
+  await env.tick();
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
+  assert.equal(env.discardCalls, 0);
+});
+
+test("honors the configurable memory-pressure grace period", async () => {
+  const tabs = fourTabs({ ageMs: 3 * MINUTE });
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.memory_pressure_grace_minutes": 5 },
+  });
+  env.pressure();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.discardCalls, 0);
+});

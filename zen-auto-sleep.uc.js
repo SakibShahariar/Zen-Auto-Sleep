@@ -169,7 +169,7 @@
   }
 
   function recordDiscardFailure(tab) {
-    const failures = Math.min(6, (failureCount.get(tab) || 0) + 1);
+    const failures = Math.min(7, (failureCount.get(tab) || 0) + 1);
     failureCount.set(tab, failures);
     const delay = Math.min(30 * 60_000, 30_000 * (2 ** (failures - 1)));
     retryAfter.set(tab, Date.now() + delay);
