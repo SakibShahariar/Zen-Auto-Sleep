@@ -554,6 +554,7 @@ test("exposes bounded privacy-safe diagnostic history without page identifiers",
   const history = env.window.__zenAutoSleep.getHistory();
   assert.ok(history.some(entry =>
     entry.event === "skipped" &&
+    entry.reasonCode === "unknown_last_access" &&
     entry.reason === "last-access timestamp is unavailable"
   ));
   assert.ok(history.length <= 100);
@@ -652,4 +653,31 @@ test("session-restored tabs receive a cooldown", async () => {
   env.restore(tabs[3]);
   await env.tick();
   assert.equal(env.prepareCalls, 0);
+});
+
+
+test("protected hostname policy re-evaluates after tab navigation", async () => {
+  const tabs = fourTabs();
+  tabs[3].linkedBrowser.currentURI.asciiHost = "docs.example.com";
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.protected_hosts": "example.com" },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+
+  tabs[3].linkedBrowser.currentURI.asciiHost = "unprotected.test";
+  await env.tick();
+  assert.equal(env.discardCalls, 1);
+});
+
+test("malformed protected-host entries do not broaden matching", async () => {
+  const tabs = fourTabs();
+  tabs[3].linkedBrowser.currentURI.asciiHost = "example.com.evil.test";
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.protected_hosts": "https://example.com/path,*.example.com:443" },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
 });
