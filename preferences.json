@@ -84,6 +84,12 @@
     "defaultValue": false
   },
   {
+    "property": "mod.zen-auto-sleep.cooldown_minutes",
+    "label": "Protect tabs for this many minutes after loading or restore",
+    "type": "number",
+    "defaultValue": 2
+  },
+  {
     "property": "mod.zen-auto-sleep.diagnostics",
     "label": "Keep local unload diagnostics history",
     "type": "checkbox",
