@@ -57,7 +57,10 @@
   const cooldownUntil = new WeakMap();
   const watchedBrowsers = new WeakSet();
   const TAB_MENU_ITEM_ID = "zen-auto-sleep-keep-loaded";
+  const browserLifecycleListeners = [];
   let tabMenuItem = null;
+  let tabContextMenu = null;
+  let tabMenuPopupHandler = null;
 
   function recordDiagnostic(event, reason = "") {
     if (!pref("diagnostics")) return;
@@ -86,6 +89,7 @@
     try {
       browser.addEventListener?.("load", protect, true);
       browser.addEventListener?.("pageshow", protect, true);
+      browserLifecycleListeners.push([browser, protect]);
     } catch (_) {}
   }
 
@@ -108,20 +112,23 @@
       const anchor = window.document.getElementById("context_bookmarkTab") ||
         window.document.getElementById("context_closeTab") || null;
       menu.insertBefore(item, anchor);
-      item.addEventListener("command", () => {
+      const commandHandler = () => {
         const tab = window.TabContextMenu?.contextTab;
         if (!tab) return;
         const enabled = !keepLoadedTabs.has(tab);
         setKeepLoaded(tab, enabled);
         item.setAttribute("label", enabled ? "Allow Auto Sleep" : "Keep Loaded");
-      });
-      menu.addEventListener("popupshowing", event => {
+      };
+      item.addEventListener("command", commandHandler);
+      tabMenuPopupHandler = event => {
         if (event.target !== menu) return;
         const tab = window.TabContextMenu?.contextTab;
         item.hidden = !tab;
         item.disabled = !tab;
         if (tab) item.setAttribute("label", keepLoadedTabs.has(tab) ? "Allow Auto Sleep" : "Keep Loaded");
-      });
+      };
+      menu.addEventListener("popupshowing", tabMenuPopupHandler);
+      tabContextMenu = menu;
       tabMenuItem = item;
     } catch (error) {
       console.warn(TAG, "Could not install the Keep Loaded tab-menu item", error);
@@ -129,8 +136,13 @@
   }
 
   function removeTabContextMenuItem() {
+    if (tabContextMenu && tabMenuPopupHandler) {
+      tabContextMenu.removeEventListener("popupshowing", tabMenuPopupHandler);
+    }
     tabMenuItem?.remove();
     tabMenuItem = null;
+    tabContextMenu = null;
+    tabMenuPopupHandler = null;
   }
 
   function clamp(value, min, max) {
@@ -247,8 +259,7 @@
   function loadedTabs() {
     return Array.from(gBrowser.tabs).filter(tab => {
       watchTabLifecycle(tab);
-      return
-      tab.isConnected && !tab.closing && !!tab.linkedPanel &&
+      return tab.isConnected && !tab.closing && !!tab.linkedPanel &&
       !isPlaceholder(tab) && !isSplitView(tab);
     });
   }
@@ -525,6 +536,13 @@
       gBrowser.tabContainer?.removeEventListener("SSTabRestored", onTabRestored, true);
     } catch (_) {}
     removeTabContextMenuItem();
+    for (const [browser, listener] of browserLifecycleListeners) {
+      try {
+        browser.removeEventListener?.("load", listener, true);
+        browser.removeEventListener?.("pageshow", listener, true);
+      } catch (_) {}
+    }
+    browserLifecycleListeners.length = 0;
     try {
       Services.obs.removeObserver(onMemoryPressure, "memory-pressure");
     } catch (_) {}
