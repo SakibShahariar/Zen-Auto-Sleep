@@ -536,15 +536,14 @@
         const maxPerCheck = clamp(pref("max_unloads_per_check"), 1, 50);
         if (attempted >= maxPerCheck) break;
 
-        const reason = skipReason(tab, memoryPressure, Date.now(), false);
-        if (reason) {
-          log("Skipping candidate:", reason);
-          continue;
-        }
-
-        // Dry-run uses the same policy and per-pass budget but never prepares
-        // or discards a browser.
+        // Normal discard() performs the current-policy check immediately
+        // before preparation. Avoid repeating all activity/host checks here.
         if (pref("dry_run")) {
+          const reason = skipReason(tab, memoryPressure, Date.now(), false);
+          if (reason) {
+            recordDiagnostic("skipped", reason);
+            continue;
+          }
           attempted++;
           log("Dry run: would unload an eligible inactive tab");
           continue;
