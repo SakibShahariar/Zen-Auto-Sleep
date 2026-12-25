@@ -46,6 +46,22 @@
     if (pref("debug")) console.log(TAG, ...args);
   }
 
+  // Keep only bounded, local, content-free decision metadata. Never store
+  // URLs, hostnames, titles, or page content in diagnostic history.
+  const diagnosticHistory = [];
+  const MAX_DIAGNOSTIC_EVENTS = 100;
+
+  function recordDiagnostic(event, reason = "") {
+    diagnosticHistory.push({
+      time: Date.now(),
+      event: String(event),
+      reason: String(reason),
+    });
+    if (diagnosticHistory.length > MAX_DIAGNOSTIC_EVENTS) {
+      diagnosticHistory.splice(0, diagnosticHistory.length - MAX_DIAGNOSTIC_EVENTS);
+    }
+  }
+
   function clamp(value, min, max) {
     const n = Number(value);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min;
@@ -256,6 +272,7 @@
   async function discard(tab, memoryPressure) {
     const initialReason = skipReason(tab, memoryPressure);
     if (initialReason) {
+      recordDiagnostic("skipped", initialReason);
       log("Keeping tab:", initialReason);
       return false;
     }
@@ -271,6 +288,7 @@
     } catch (error) {
       // Do not discard if session state could not be flushed safely.
       recordDiscardFailure(tab);
+      recordDiagnostic("preparation-failed", "session-state preparation rejected");
       log("Could not prepare tab for unloading; keeping it loaded", error);
       return false;
     }
@@ -279,6 +297,7 @@
     // activity, preferences, Space ownership, backoff, and the loaded-tab floor.
     const finalReason = skipReason(tab, memoryPressure);
     if (finalReason) {
+      recordDiagnostic("skipped-after-preparation", finalReason);
       log("Keeping tab after preparation:", finalReason);
       return false;
     }
@@ -295,13 +314,16 @@
       }) === true;
       if (discarded) {
         clearDiscardFailure(tab);
+        recordDiagnostic("unloaded");
       } else {
         recordDiscardFailure(tab);
+        recordDiagnostic("discard-refused", "browser declined the non-forced discard");
         log("Browser declined to discard tab; applying retry backoff");
       }
       return discarded;
     } catch (error) {
       recordDiscardFailure(tab);
+      recordDiagnostic("discard-failed", "browser discard API threw an error");
       console.warn(TAG, "Tab unloading failed", error);
       return false;
     }
@@ -333,7 +355,10 @@
       const candidates = loadedTabs()
         .filter(tab => {
           const reason = skipReason(tab, memoryPressure, Date.now(), false);
-          if (reason) log("Skipping tab:", reason);
+          if (reason) {
+            recordDiagnostic("skipped", reason);
+            log("Skipping tab:", reason);
+          }
           return !reason;
         })
         .sort((a, b) => lastAccessed(a) - lastAccessed(b));
@@ -433,7 +458,15 @@
 
   // Prevent duplicate timers and observers after a Sine reload/update.
   window.__zenAutoSleep?.destroy();
-  window.__zenAutoSleep = { destroy };
+  window.__zenAutoSleep = {
+    destroy,
+    getHistory() {
+      return diagnosticHistory.map(entry => ({ ...entry }));
+    },
+    clearHistory() {
+      diagnosticHistory.length = 0;
+    },
+  };
 
   Services.obs.addObserver(onMemoryPressure, "memory-pressure");
   Services.prefs.addObserver(PREF, onPreferenceChanged);
