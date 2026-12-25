@@ -179,7 +179,7 @@
     retryAfter.delete(tab);
   }
 
-  function skipReason(tab, memoryPressure, now = Date.now()) {
+  function skipReason(tab, memoryPressure, now = Date.now(), checkLoadedFloor = true) {
     if (destroyed || window.closed) return "window is shutting down";
     if (!pref("enabled")) return "automatic unloading is disabled";
     if (!tab || !tab.isConnected || tab.closing ||
@@ -207,9 +207,11 @@
     if (failureBackoffActive(tab, now)) {
       return "temporary backoff after a previous discard failure";
     }
-    const keepLoaded = clamp(pref("minimum_loaded_tabs"), 1, 100);
-    if (loadedTabs().length <= keepLoaded) {
-      return "minimum loaded-tab limit reached";
+    if (checkLoadedFloor) {
+      const keepLoaded = clamp(pref("minimum_loaded_tabs"), 1, 100);
+      if (loadedTabs().length <= keepLoaded) {
+        return "minimum loaded-tab limit reached";
+      }
     }
     return null;
   }
@@ -310,22 +312,22 @@
     try {
       const candidates = loadedTabs()
         .filter(tab => {
-          const reason = skipReason(tab, memoryPressure);
+          const reason = skipReason(tab, memoryPressure, Date.now(), false);
           if (reason) log("Skipping tab:", reason);
           return !reason;
         })
         .sort((a, b) => lastAccessed(a) - lastAccessed(b));
 
       let unloaded = 0;
-      let planned = 0;
+      let attempted = 0;
 
       for (const tab of candidates) {
         if (destroyed || !pref("enabled") || window.closed) break;
 
         const maxPerCheck = clamp(pref("max_unloads_per_check"), 1, 50);
-        if (planned >= maxPerCheck) break;
+        if (attempted >= maxPerCheck) break;
 
-        const reason = skipReason(tab, memoryPressure);
+        const reason = skipReason(tab, memoryPressure, Date.now(), false);
         if (reason) {
           log("Skipping candidate:", reason);
           continue;
@@ -334,14 +336,14 @@
         // Dry-run uses the same policy and per-pass budget but never prepares
         // or discards a browser.
         if (pref("dry_run")) {
-          planned++;
+          attempted++;
           log("Dry run: would unload an eligible inactive tab");
           continue;
         }
 
+        attempted++;
         if (await discard(tab, memoryPressure)) {
           unloaded++;
-          planned++;
         }
       }
 

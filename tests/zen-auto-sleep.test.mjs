@@ -389,3 +389,16 @@ test("disables unloading when native discard APIs are unavailable", async () => 
   assert.equal(env.discardCalls, 0);
   assert.ok(env.messages.some(args => args.join(" ").includes("required browser APIs")));
 });
+
+
+test("bounds discard attempts even when the browser refuses every attempt", async () => {
+  const tabs = Array.from({ length: 8 }, () => makeTab());
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.max_unloads_per_check": 1 },
+    discard: () => false,
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
+  assert.equal(env.discardCalls, 1);
+});

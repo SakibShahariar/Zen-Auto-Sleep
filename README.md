@@ -41,7 +41,7 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 | Inactivity period | 15 minutes | Minimum idle time for normal unloading |
 | Check interval | 1 minute | How often the mod looks for eligible tabs |
 | Minimum loaded tabs | 3 | Hard floor; checked again immediately before each discard |
-| Maximum unloads per check | 2 | Caps successful unloads in one pass |
+| Maximum unloads per check | 2 | Caps discard attempts in one pass, including refusals |
 | Never unload pinned tabs | On | Protects pinned tabs |
 | Never unload tabs playing media | On | Protects tabs with Zen's active media indicators |
 | Current Space only | Off | Requires a known active Space and matching tab Space ID |
