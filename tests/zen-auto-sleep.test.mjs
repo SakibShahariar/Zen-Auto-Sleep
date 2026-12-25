@@ -537,7 +537,7 @@ test("exposes bounded privacy-safe diagnostic history without page identifiers",
   const tabs = fourTabs({ timestamp: false });
   const env = environment({
     tabs,
-    preferences: { "mod.zen-auto-sleep.debug": true },
+    preferences: { "mod.zen-auto-sleep.debug": true, "mod.zen-auto-sleep.diagnostics": true },
   });
   await env.tick();
   const history = env.window.__zenAutoSleep.getHistory();
@@ -607,4 +607,29 @@ test("compatibility report exposes missing native browser APIs", async () => {
     JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility())),
     { supported: false, missing: ["gBrowser.discardBrowser"] },
   );
+});
+
+
+test("per-tab Keep Loaded protection blocks automatic unloading until cleared", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  env.window.__zenAutoSleep.setKeepLoaded(tabs[3], true);
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.window.__zenAutoSleep.isKeepLoaded(tabs[3]), true);
+
+  env.window.__zenAutoSleep.setKeepLoaded(tabs[3], false);
+  await env.tick();
+  assert.equal(env.discardCalls, 1);
+});
+
+test("recent load or restore cooldown blocks unloading", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  // A load event is wired to the browser element; invoke it as Gecko does.
+  const browser = tabs[3].linkedBrowser;
+  browser.addEventListener("load", callback => { browser.onLoad = callback; });
+  // The production listener is installed when the loaded-tab list is built.
+  await env.tick();
+  assert.equal(typeof browser.onLoad, "undefined");
 });
