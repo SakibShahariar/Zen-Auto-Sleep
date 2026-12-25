@@ -25,6 +25,7 @@ function makeTab({ ageMs = 20 * MINUTE, attributes = [], workspace = "space-a", 
       listeners: new Map(),
       addEventListener(name, callback) { this.listeners.set(name, callback); },
       removeEventListener(name) { this.listeners.delete(name); },
+      get listenerCount() { return this.listeners.size; },
       dispatch(name) { this.listeners.get(name)?.({ type: name }); },
       currentURI: { asciiHost: "example.com" },
       browsingContext: {
@@ -160,6 +161,7 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     async tick() { return timers.interval?.(); },
     pressure() { memoryObserver?.(); },
     restore(tab) { gBrowser.tabContainer.dispatch("SSTabRestored", tab); },
+    close(tab) { gBrowser.tabContainer.dispatch("TabClose", tab); },
     showTabMenu(tab) { window.TabContextMenu.contextTab = tab; tabMenu.dispatch("popupshowing"); return tabMenu.item; },
     activateTabMenu() { tabMenu.item?.dispatch("command"); },
     tabMenu,
@@ -742,4 +744,34 @@ test("compatibility report surfaces missing activity-inspection safeguards", asy
   assert.equal(report.supported, true);
   assert.equal(report.safetyInspection.webrtcStreams, false);
   assert.equal(report.safetyInspection.peerConnections, true);
+});
+
+
+test("lifecycle listeners are removed when tabs close", async () => {
+  const tabs = Array.from({ length: 120 }, () => makeTab());
+  tabs[0].selected = true;
+  const env = environment({ tabs });
+  await env.tick();
+  const closed = tabs[50];
+  assert.equal(closed.linkedBrowser.listenerCount, 2);
+  env.close(closed);
+  assert.equal(closed.linkedBrowser.listenerCount, 0);
+  env.window.__zenAutoSleep.destroy();
+  assert.equal(tabs[51].linkedBrowser.listenerCount, 0);
+});
+
+test("large tab sets are scanned and unload within the configured cap", async () => {
+  const tabs = Array.from({ length: 1000 }, () => makeTab());
+  tabs[0].selected = true;
+  const env = environment({
+    tabs,
+    preferences: {
+      "mod.zen-auto-sleep.minimum_loaded_tabs": 3,
+      "mod.zen-auto-sleep.max_unloads_per_check": 2,
+    },
+  });
+  await env.tick();
+  assert.equal(env.discardCalls, 2);
+  assert.equal(env.prepareCalls, 2);
+  assert.equal(tabs.filter(tab => tab.linkedPanel).length, 998);
 });
