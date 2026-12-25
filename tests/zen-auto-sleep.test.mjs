@@ -76,7 +76,29 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     },
   };
 
+  const menuItemListeners = new Map();
+  const menuItem = {
+    attributes: new Map(), hidden: false, disabled: false, removed: false,
+    setAttribute(name, value) { this.attributes.set(name, String(value)); },
+    getAttribute(name) { return this.attributes.get(name) ?? null; },
+    addEventListener(name, callback) { menuItemListeners.set(name, callback); },
+    remove() { this.removed = true; },
+    dispatch(name) { menuItemListeners.get(name)?.({ type: name, target: this }); },
+  };
+  const menuListeners = new Map();
+  const tabMenu = {
+    item: null,
+    addEventListener(name, callback) { menuListeners.set(name, callback); },
+    removeEventListener(name) { menuListeners.delete(name); },
+    insertBefore(item) { this.item = item; },
+    dispatch(name) { menuListeners.get(name)?.({ type: name, target: this }); },
+  };
   const window = {
+    document: {
+      getElementById(id) { return id === "tabContextMenu" ? tabMenu : null; },
+      createXULElement() { return menuItem; },
+    },
+    TabContextMenu: { contextTab: null },
     closed: false,
     webrtcUI: { browserHasStreams: () => false },
     gZenWorkspaces: { activeWorkspace: "space-a" },
@@ -137,6 +159,9 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     async tick() { return timers.interval?.(); },
     pressure() { memoryObserver?.(); },
     restore(tab) { gBrowser.tabContainer.dispatch("SSTabRestored", tab); },
+    showTabMenu(tab) { window.TabContextMenu.contextTab = tab; tabMenu.dispatch("popupshowing"); return tabMenu.item; },
+    activateTabMenu() { tabMenu.item?.dispatch("command"); },
+    tabMenu,
   };
 }
 
@@ -680,4 +705,30 @@ test("malformed protected-host entries do not broaden matching", async () => {
   });
   await env.tick();
   assert.equal(env.prepareCalls, 1);
+});
+
+
+test("tab context menu toggles Keep Loaded for the tab under the pointer", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  const item = env.showTabMenu(tabs[3]);
+  assert.equal(item.getAttribute("label"), "Keep Loaded");
+  assert.equal(item.disabled, false);
+
+  env.activateTabMenu();
+  assert.equal(env.window.__zenAutoSleep.isKeepLoaded(tabs[3]), true);
+  env.showTabMenu(tabs[3]);
+  assert.equal(item.getAttribute("label"), "Allow Auto Sleep");
+
+  env.activateTabMenu();
+  assert.equal(env.window.__zenAutoSleep.isKeepLoaded(tabs[3]), false);
+});
+
+test("destroy removes the tab menu item and popup listener", async () => {
+  const env = environment({ tabs: fourTabs() });
+  const item = env.tabMenu.item;
+  assert.ok(item);
+  env.window.__zenAutoSleep.destroy();
+  assert.equal(item.removed, true);
+  assert.equal(env.tabMenu.listeners.has("popupshowing"), false);
 });
