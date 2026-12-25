@@ -452,3 +452,82 @@ test("does not match protected-host suffixes without a DNS label boundary", asyn
   await env.tick();
   assert.equal(env.prepareCalls, 1);
 });
+
+
+test("does not discard a tab selected and then deselected during preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].selected = true;
+  tabs[3].selected = false;
+  tabs[3].lastAccessed = Date.now();
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("rechecks PiP and multiselection after asynchronous preparation", async () => {
+  for (const attribute of ["pictureinpicture", "multiselected"]) {
+    const gate = deferred();
+    const tabs = fourTabs();
+    const env = environment({ tabs, prepare: () => gate.promise });
+    const pending = env.tick();
+    await Promise.resolve();
+    tabs[3].setAttribute(attribute, "");
+    gate.resolve();
+    await pending;
+    assert.equal(env.discardCalls, 0, attribute);
+  }
+});
+
+test("rechecks WebRTC streams after asynchronous preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  let active = false;
+  const env = environment({ tabs, prepare: () => gate.promise });
+  env.window.webrtcUI.browserHasStreams = () => active;
+  const pending = env.tick();
+  await Promise.resolve();
+  active = true;
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("does not discard a replaced tab after preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].isConnected = false;
+  const replacement = makeTab();
+  tabs.push(replacement);
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("does not discard a tab whose media starts during preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].setAttribute("soundplaying", "");
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("destroy removes the memory-pressure observer and prevents future passes", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  env.window.__zenAutoSleep.destroy();
+  env.pressure();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.prepareCalls, 0);
+  assert.equal(env.discardCalls, 0);
+});
