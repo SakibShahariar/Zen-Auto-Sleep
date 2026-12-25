@@ -22,6 +22,10 @@ function makeTab({ ageMs = 20 * MINUTE, attributes = [], workspace = "space-a", 
     lastAccessed: timestamp ? Date.now() - ageMs : 0,
     _lastAccessed: undefined,
     linkedBrowser: {
+      listeners: new Map(),
+      addEventListener(name, callback) { this.listeners.set(name, callback); },
+      removeEventListener(name) { this.listeners.delete(name); },
+      dispatch(name) { this.listeners.get(name)?.({ type: name }); },
       currentURI: { asciiHost: "example.com" },
       browsingContext: {
         currentWindowGlobal: {
@@ -54,6 +58,12 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     tabs,
     selectedTab: tabs.find(tab => tab.selected) ?? null,
     splitViewBrowsers: [],
+    tabContainer: {
+      listeners: new Map(),
+      addEventListener(name, callback) { this.listeners.set(name, callback); },
+      removeEventListener(name) { this.listeners.delete(name); },
+      dispatch(name, target) { this.listeners.get(name)?.({ type: name, target }); },
+    },
     async prepareDiscardBrowser(tab) {
       prepareCalls++;
       if (prepare) return prepare(tab);
@@ -126,6 +136,7 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     get discardCalls() { return discardCalls; },
     async tick() { return timers.interval?.(); },
     pressure() { memoryObserver?.(); },
+    restore(tab) { gBrowser.tabContainer.dispatch("SSTabRestored", tab); },
   };
 }
 
@@ -623,13 +634,22 @@ test("per-tab Keep Loaded protection blocks automatic unloading until cleared", 
   assert.equal(env.discardCalls, 1);
 });
 
-test("recent load or restore cooldown blocks unloading", async () => {
+test("recent document load during preparation starts a cooldown", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  tabs[3].linkedBrowser.dispatch("load");
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("session-restored tabs receive a cooldown", async () => {
   const tabs = fourTabs();
   const env = environment({ tabs });
-  // A load event is wired to the browser element; invoke it as Gecko does.
-  const browser = tabs[3].linkedBrowser;
-  browser.addEventListener("load", callback => { browser.onLoad = callback; });
-  // The production listener is installed when the loaded-tab list is built.
+  env.restore(tabs[3]);
   await env.tick();
-  assert.equal(typeof browser.onLoad, "undefined");
+  assert.equal(env.prepareCalls, 0);
 });
