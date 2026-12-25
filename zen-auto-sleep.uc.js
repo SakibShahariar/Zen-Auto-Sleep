@@ -545,12 +545,16 @@
           }
           return !reason;
         })
-        .sort((a, b) => lastAccessed(a) - lastAccessed(b));
+        // Snapshot access times once. Re-reading lastAccessed from the sort
+        // comparator invokes tab getters O(N log N) times on large tab sets.
+        .map(tab => ({ tab, accessed: lastAccessed(tab) }))
+        .sort((a, b) => a.accessed - b.accessed);
 
       let unloaded = 0;
       let attempted = 0;
 
-      for (const tab of candidates) {
+      for (const candidate of candidates) {
+        const tab = candidate.tab;
         if (destroyed || !pref("enabled") || window.closed) break;
 
         const maxPerCheck = clamp(pref("max_unloads_per_check"), 1, 50);
