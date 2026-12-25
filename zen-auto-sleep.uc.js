@@ -62,11 +62,36 @@
   let tabContextMenu = null;
   let tabMenuPopupHandler = null;
 
+  function diagnosticReasonCode(reason) {
+    const codes = {
+      "window is shutting down": "window_shutting_down",
+      "automatic unloading is disabled": "automatic_unloading_disabled",
+      "memory-pressure unloading is disabled": "memory_pressure_disabled",
+      "tab is no longer loaded or eligible": "tab_not_eligible",
+      "per-tab Keep Loaded protection": "per_tab_keep_loaded",
+      "recently loaded, restored, or reloaded tab": "recent_load_restore_cooldown",
+      "Zen placeholder tab": "zen_placeholder",
+      "split-view tab": "split_view",
+      "pinned tab": "pinned_tab",
+      "protected hostname": "protected_hostname",
+      "media playback protection": "media_playback",
+      "active PiP, sharing, loading, or real-time activity": "active_realtime_activity",
+      "tab is not verifiably in the active Space": "unknown_or_other_space",
+      "last-access timestamp is unavailable": "unknown_last_access",
+      "tab has not been inactive long enough": "insufficient_inactivity",
+      "temporary backoff after a previous discard failure": "discard_backoff",
+      "minimum loaded-tab limit reached": "minimum_loaded_floor",
+    };
+    return codes[reason] || (reason ? "other_exclusion" : "");
+  }
+
   function recordDiagnostic(event, reason = "") {
     if (!pref("diagnostics")) return;
     diagnosticHistory.push({
       time: Date.now(),
       event: String(event),
+      code: String(event),
+      reasonCode: diagnosticReasonCode(reason),
       reason: String(reason),
     });
     if (diagnosticHistory.length > MAX_DIAGNOSTIC_EVENTS) {
