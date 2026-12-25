@@ -23,7 +23,7 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 - Revalidates eligibility, inactivity, preferences, and the loaded-tab floor after asynchronous session-state preparation.
 - Coalesces memory-pressure notifications that arrive during a normal unload pass.
 - Applies an exponential retry backoff after a failed or refused discard.
-- Offers a dry-run mode that logs eligible tabs without unloading them.\n- Exposes a bounded, local diagnostic history with skip reasons and discard outcomes; it never records page titles, URLs, or hostnames.
+- Offers a dry-run mode that logs eligible tabs without unloading them.\n- Exposes an opt-in bounded diagnostic history with stable event/reason codes; it never records page titles, URLs, or hostnames.
 - Settings are available through Sine.
 
 ## Install
