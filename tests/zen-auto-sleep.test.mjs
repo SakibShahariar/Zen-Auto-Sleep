@@ -4,6 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { performance } from "node:perf_hooks";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(path.join(root, "zen-auto-sleep.uc.js"), "utf8");
@@ -774,4 +775,27 @@ test("large tab sets are scanned and unload within the configured cap", async ()
   assert.equal(env.discardCalls, 2);
   assert.equal(env.prepareCalls, 2);
   assert.equal(tabs.filter(tab => tab.linkedPanel).length, 998);
+});
+
+
+test("performance smoke benchmark scales to 5000 tabs", async () => {
+  const results = [];
+  for (const size of [100, 1000, 5000]) {
+    const tabs = Array.from({ length: size }, () => makeTab());
+    tabs[0].selected = true;
+    const env = environment({
+      tabs,
+      preferences: {
+        "mod.zen-auto-sleep.minimum_loaded_tabs": 3,
+        "mod.zen-auto-sleep.max_unloads_per_check": 2,
+      },
+    });
+    const started = performance.now();
+    await env.tick();
+    const elapsed = performance.now() - started;
+    assert.equal(env.discardCalls, 2);
+    results.push({ tabs: size, elapsedMs: Number(elapsed.toFixed(2)) });
+    env.window.__zenAutoSleep.destroy();
+  }
+  console.log("Synthetic scan benchmark:", JSON.stringify(results));
 });
