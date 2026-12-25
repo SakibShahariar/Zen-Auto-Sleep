@@ -748,6 +748,27 @@ test("compatibility report surfaces missing activity-inspection safeguards", asy
 });
 
 
+test("browser replacement retires detached lifecycle listeners and close cleans the replacement", async () => {
+  const tabs = fourTabs();
+  const env = environment({ tabs });
+  await env.tick();
+
+  const tab = tabs[3];
+  const oldBrowser = tab.linkedBrowser;
+  assert.equal(oldBrowser.listenerCount, 2);
+
+  const replacement = makeTab().linkedBrowser;
+  tab.linkedBrowser = replacement;
+  await env.tick();
+
+  assert.equal(oldBrowser.listenerCount, 0);
+  assert.equal(replacement.listenerCount, 2);
+
+  env.close(tab);
+  assert.equal(replacement.listenerCount, 0);
+  env.window.__zenAutoSleep.destroy();
+});
+
 test("lifecycle listeners are removed when tabs close", async () => {
   const tabs = Array.from({ length: 120 }, () => makeTab());
   tabs[0].selected = true;
