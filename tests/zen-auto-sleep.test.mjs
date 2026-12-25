@@ -556,7 +556,55 @@ test("exposes bounded privacy-safe diagnostic history without page identifiers",
 
 test("diagnostic history is capped at 100 entries", async () => {
   const tabs = Array.from({ length: 110 }, () => makeTab({ timestamp: false }));
-  const env = environment({ tabs });
+  const env = environment({ tabs, preferences: { "mod.zen-auto-sleep.diagnostics": true } });
   await env.tick();
   assert.equal(env.window.__zenAutoSleep.getHistory().length, 100);
+});
+
+
+test("diagnostics are opt-in and include preparation lifecycle events", async () => {
+  const disabled = environment({ tabs: fourTabs() });
+  await disabled.tick();
+  assert.equal(disabled.window.__zenAutoSleep.getHistory().length, 0);
+
+  const enabled = environment({
+    tabs: fourTabs(),
+    preferences: { "mod.zen-auto-sleep.diagnostics": true },
+  });
+  await enabled.tick();
+  const events = enabled.window.__zenAutoSleep.getHistory().map(item => item.event);
+  assert.ok(events.includes("preparation-started"));
+  assert.ok(events.includes("unloaded"));
+});
+
+test("memory-pressure policy applies conservative, balanced, and aggressive grace", async () => {
+  for (const [policy, age, expected] of [
+    ["conservative", 3, 0],
+    ["balanced", 3, 1],
+    ["aggressive", 1.5, 1],
+  ]) {
+    const env = environment({
+      tabs: fourTabs({ ageMs: age * MINUTE }),
+      preferences: {
+        "mod.zen-auto-sleep.memory_pressure_policy": policy,
+        "mod.zen-auto-sleep.memory_pressure_grace_minutes": 2,
+      },
+    });
+    env.pressure();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.discardCalls, expected, policy);
+  }
+});
+
+test("compatibility report exposes missing native browser APIs", async () => {
+  const env = environment({ tabs: fourTabs() });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility())),
+    { supported: true, missing: [] },
+  );
+  delete env.gBrowser.discardBrowser;
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility())),
+    { supported: false, missing: ["gBrowser.discardBrowser"] },
+  );
 });
