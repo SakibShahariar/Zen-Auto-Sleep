@@ -803,13 +803,12 @@ test("performance smoke benchmark scales to 5000 tabs", async () => {
 
 test("protected-host cache refreshes when the setting changes", async () => {
   const tabs = fourTabs();
-  const env = environment({ tabs, preferences: { "mod.zen-auto-sleep.protected_hosts": "safe.example" } });
-  tabs[3].linkedBrowser.currentURI.asciiHost = "app.example.com";
-  await env.tick();
-  assert.equal(env.prepareCalls, 1);
-
   tabs[3].linkedBrowser.currentURI.asciiHost = "safe.example";
-  env.prefs.set("mod.zen-auto-sleep.protected_hosts", "example.com");
+  const env = environment({ tabs, preferences: { "mod.zen-auto-sleep.protected_hosts": "safe.example" } });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+
+  env.prefs.set("mod.zen-auto-sleep.protected_hosts", "other.example");
   await env.tick();
   assert.equal(env.prepareCalls, 1);
 });
