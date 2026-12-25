@@ -87,6 +87,7 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
   };
   const menuListeners = new Map();
   const tabMenu = {
+    listeners: menuListeners,
     item: null,
     addEventListener(name, callback) { menuListeners.set(name, callback); },
     removeEventListener(name) { menuListeners.delete(name); },
