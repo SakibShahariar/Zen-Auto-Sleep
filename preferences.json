@@ -66,6 +66,12 @@
     "defaultValue": 2
   },
   {
+    "property": "mod.zen-auto-sleep.protected_hosts",
+    "label": "Never unload these hostnames (comma-separated)",
+    "type": "string",
+    "defaultValue": ""
+  },
+  {
     "property": "mod.zen-auto-sleep.dry_run",
     "label": "Dry run (log eligible tabs without unloading them)",
     "type": "checkbox",

@@ -21,6 +21,7 @@
     fade_unloaded: true,
     memory_pressure: true,
     memory_pressure_grace_minutes: 2,
+    protected_hosts: "",
     dry_run: false,
     debug: false,
   };
@@ -33,6 +34,9 @@
       }
       if (typeof fallback === "number") {
         return Services.prefs.getIntPref(PREF + name, fallback);
+      }
+      if (typeof fallback === "string") {
+        return Services.prefs.getStringPref(PREF + name, fallback);
       }
     } catch (_) {}
     return fallback;
@@ -86,6 +90,25 @@
   function isPlayingMedia(tab) {
     return tab.hasAttribute("soundplaying") ||
       tab.hasAttribute("activemedia-blocked");
+  }
+  function isProtectedHost(tab) {
+    const patterns = pref("protected_hosts")
+      .split(/[\s,;]+/)
+      .map(value => value.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, ""))
+      .filter(Boolean);
+    if (!patterns.length) return false;
+
+    try {
+      const host = tab.linkedBrowser?.currentURI?.asciiHost?.toLowerCase();
+      if (!host) return false;
+      return patterns.some(pattern =>
+        host === pattern || host.endsWith("." + pattern)
+      );
+    } catch (_) {
+      // If the URL cannot be inspected while host protection is configured,
+      // do not assume the tab is outside the protected list.
+      return true;
+    }
   }
 
   function hasActiveSharingOrRealtimeActivity(tab) {
@@ -192,6 +215,7 @@
     if (isPlaceholder(tab)) return "Zen placeholder tab";
     if (isSplitView(tab)) return "split-view tab";
     if (pref("skip_pinned") && tab.pinned) return "pinned tab";
+    if (isProtectedHost(tab)) return "protected hostname";
     if (pref("skip_playing_media") && isPlayingMedia(tab)) {
       return "media playback protection";
     }

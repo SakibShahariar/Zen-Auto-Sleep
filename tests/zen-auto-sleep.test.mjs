@@ -22,6 +22,7 @@ function makeTab({ ageMs = 20 * MINUTE, attributes = [], workspace = "space-a", 
     lastAccessed: timestamp ? Date.now() - ageMs : 0,
     _lastAccessed: undefined,
     linkedBrowser: {
+      currentURI: { asciiHost: "example.com" },
       browsingContext: {
         currentWindowGlobal: {
           hasActivePeerConnections: () => false,
@@ -77,6 +78,7 @@ function environment({ tabs = [], preferences = {}, prepare, discard } = {}) {
     prefs: {
       getBoolPref(name, fallback) { return prefs.has(name) ? prefs.get(name) : fallback; },
       getIntPref(name, fallback) { return prefs.has(name) ? prefs.get(name) : fallback; },
+      getStringPref(name, fallback) { return prefs.has(name) ? prefs.get(name) : fallback; },
       addObserver() {},
       removeObserver() {},
     },
@@ -426,4 +428,27 @@ test("respects memory-pressure being disabled during pressure preparation", asyn
   gate.resolve();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(env.discardCalls, 0);
+});
+
+
+test("protects configured hostnames and their subdomains", async () => {
+  const tabs = fourTabs();
+  tabs[3].linkedBrowser.currentURI.asciiHost = "docs.example.com";
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.protected_hosts": "example.com, internal.test" },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 0);
+});
+
+test("does not match protected-host suffixes without a DNS label boundary", async () => {
+  const tabs = fourTabs();
+  tabs[3].linkedBrowser.currentURI.asciiHost = "notexample.com";
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.protected_hosts": "example.com" },
+  });
+  await env.tick();
+  assert.equal(env.prepareCalls, 1);
 });

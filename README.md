@@ -17,6 +17,7 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 - Protects Zen tabs marked as Picture-in-Picture, sharing, or loading.
 - Requires Zen's WebRTC stream and active-peer-connection inspection APIs; if either is unavailable, the tab is skipped.
 - Can limit unloading to tabs whose Space ownership can be verified.
+- Can protect configured hostnames and all their subdomains.
 - Skips Zen placeholder tabs and split-view tabs.
 - Uses native non-forced unloading; Firefox may refuse unsafe discards.
 - Revalidates eligibility, inactivity, preferences, and the loaded-tab floor after asynchronous session-state preparation.
@@ -48,6 +49,7 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 | Use browser discarded-tab appearance | On | Uses Firefox's native discarded-tab rendering |
 | Memory-pressure unloading | On | Allows an earlier pass after Firefox reports memory pressure |
 | Memory-pressure grace period | 2 minutes | Minimum idle time required for pressure-triggered unloading |
+| Protected hostnames | Empty | Comma-separated hostnames; exact domains and subdomains are protected |
 | Dry run | Off | Logs eligible candidates without preparing or unloading them |
 | Debug logging | Off | Logs decisions to the Browser Console without page content |
 
@@ -57,6 +59,7 @@ Memory-pressure unloading still respects every protection rule and the minimum-l
 
 - A tab is checked again after `prepareDiscardBrowser()` resolves. If it became active, recently accessed, protected, moved out of the selected Space, or the mod was disabled, it is not discarded.
 - Missing or invalid access timestamps are treated as unknown and skipped; they are never treated as ancient.
+- Host protection matches exact hostnames and their subdomains, using the browser's ASCII hostname. Enter hostnames only (not full URLs); IDNs should be entered in punycode form.
 - Unknown Space ownership fails closed when **Current Space only** is enabled. Zen essential tabs are treated as shared across Spaces.
 - Picture-in-Picture, Zen's `sharing` state, active WebRTC streams, active peer connections, and tabs marked `busy` are protected. If either required WebRTC inspection API is unavailable or throws, the tab is skipped.
 - The audio/media preference controls the `soundplaying` and `activemedia-blocked` indicators. Zen does not expose a single verified, stable tab-level signal for every muted inline video playback state; this mod cannot promise to detect every silent video. Keep this limitation in mind.
