@@ -37,7 +37,7 @@
   },
   {
     "property": "mod.zen-auto-sleep.skip_playing_media",
-    "label": "Never unload tabs playing audio or video",
+    "label": "Never unload tabs playing audio or blocked media",
     "type": "checkbox",
     "defaultValue": true
   },
@@ -49,7 +49,7 @@
   },
   {
     "property": "mod.zen-auto-sleep.fade_unloaded",
-    "label": "Fade unloaded tabs",
+    "label": "Use the browser's discarded-tab appearance",
     "type": "checkbox",
     "defaultValue": true
   },
@@ -60,8 +60,26 @@
     "defaultValue": true
   },
   {
+    "property": "mod.zen-auto-sleep.memory_pressure_grace_minutes",
+    "label": "Minimum inactive minutes before memory-pressure unloading",
+    "type": "number",
+    "defaultValue": 2
+  },
+  {
+    "property": "mod.zen-auto-sleep.protected_hosts",
+    "label": "Never unload these hostnames (comma-separated)",
+    "type": "string",
+    "defaultValue": ""
+  },
+  {
+    "property": "mod.zen-auto-sleep.dry_run",
+    "label": "Dry run (log eligible tabs without unloading them)",
+    "type": "checkbox",
+    "defaultValue": false
+  },
+  {
     "property": "mod.zen-auto-sleep.debug",
-    "label": "Log activity to the Browser Console",
+    "label": "Log decisions to the Browser Console",
     "type": "checkbox",
     "defaultValue": false
   }
