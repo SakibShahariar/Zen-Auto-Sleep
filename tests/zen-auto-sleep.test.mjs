@@ -531,3 +531,32 @@ test("destroy removes the memory-pressure observer and prevents future passes", 
   assert.equal(env.prepareCalls, 0);
   assert.equal(env.discardCalls, 0);
 });
+
+
+test("exposes bounded privacy-safe diagnostic history without page identifiers", async () => {
+  const tabs = fourTabs({ timestamp: false });
+  const env = environment({
+    tabs,
+    preferences: { "mod.zen-auto-sleep.debug": true },
+  });
+  await env.tick();
+  const history = env.window.__zenAutoSleep.getHistory();
+  assert.ok(history.some(entry =>
+    entry.event === "skipped" &&
+    entry.reason === "last-access timestamp is unavailable"
+  ));
+  assert.ok(history.length <= 100);
+  assert.equal(JSON.stringify(history).includes("example.com"), false);
+  assert.equal(JSON.stringify(history).includes("example page title"), false);
+  history.push({ event: "tamper" });
+  assert.equal(env.window.__zenAutoSleep.getHistory().some(e => e.event === "tamper"), false);
+  env.window.__zenAutoSleep.clearHistory();
+  assert.equal(env.window.__zenAutoSleep.getHistory().length, 0);
+});
+
+test("diagnostic history is capped at 100 entries", async () => {
+  const tabs = Array.from({ length: 110 }, () => makeTab({ timestamp: false }));
+  const env = environment({ tabs });
+  await env.tick();
+  assert.equal(env.window.__zenAutoSleep.getHistory().length, 100);
+});
