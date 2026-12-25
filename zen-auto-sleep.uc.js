@@ -57,6 +57,7 @@
   const cooldownUntil = new WeakMap();
   const TAB_MENU_ITEM_ID = "zen-auto-sleep-keep-loaded";
   const browserLifecycleListeners = new Map();
+  const tabLifecycleBrowsers = new WeakMap();
   let tabMenuItem = null;
   let tabContextMenu = null;
   let tabMenuPopupHandler = null;
@@ -105,19 +106,7 @@
     return keepLoadedTabs.has(tab);
   }
 
-  function watchTabLifecycle(tab) {
-    const browser = tab?.linkedBrowser;
-    if (!browser || browserLifecycleListeners.has(browser)) return;
-    const protect = () => cooldownUntil.set(tab, Date.now() + clamp(pref("cooldown_minutes"), 1, 30) * 60_000);
-    try {
-      browser.addEventListener?.("load", protect, true);
-      browser.addEventListener?.("pageshow", protect, true);
-      browserLifecycleListeners.set(browser, protect);
-    } catch (_) {}
-  }
-
-  function onTabClosed(event) {
-    const browser = event?.target?.linkedBrowser;
+  function unwatchBrowserLifecycle(browser) {
     const listener = browser && browserLifecycleListeners.get(browser);
     if (!listener) return;
     try {
@@ -125,6 +114,37 @@
       browser.removeEventListener?.("pageshow", listener, true);
     } catch (_) {}
     browserLifecycleListeners.delete(browser);
+  }
+
+  function watchTabLifecycle(tab) {
+    const browser = tab?.linkedBrowser;
+    if (!browser) return;
+
+    // A tab can acquire a new browser element after remoteness/process changes.
+    // Retire the old element's listeners instead of retaining detached browsers.
+    const previousBrowser = tabLifecycleBrowsers.get(tab);
+    if (previousBrowser && previousBrowser !== browser) {
+      unwatchBrowserLifecycle(previousBrowser);
+    }
+    if (browserLifecycleListeners.has(browser)) {
+      tabLifecycleBrowsers.set(tab, browser);
+      return;
+    }
+
+    const protect = () => cooldownUntil.set(tab, Date.now() + clamp(pref("cooldown_minutes"), 1, 30) * 60_000);
+    try {
+      browser.addEventListener?.("load", protect, true);
+      browser.addEventListener?.("pageshow", protect, true);
+      browserLifecycleListeners.set(browser, protect);
+      tabLifecycleBrowsers.set(tab, browser);
+    } catch (_) {}
+  }
+
+  function onTabClosed(event) {
+    const tab = event?.target;
+    const browser = tab && tabLifecycleBrowsers.get(tab) || tab?.linkedBrowser;
+    unwatchBrowserLifecycle(browser);
+    if (tab && typeof tab === "object") tabLifecycleBrowsers.delete(tab);
   }
 
   function onTabRestored(event) {
@@ -608,11 +628,8 @@
       gBrowser.tabContainer?.removeEventListener("TabClose", onTabClosed, true);
     } catch (_) {}
     removeTabContextMenuItem();
-    for (const [browser, listener] of browserLifecycleListeners) {
-      try {
-        browser.removeEventListener?.("load", listener, true);
-        browser.removeEventListener?.("pageshow", listener, true);
-      } catch (_) {}
+    for (const browser of browserLifecycleListeners.keys()) {
+      unwatchBrowserLifecycle(browser);
     }
     browserLifecycleListeners.clear();
     try {
