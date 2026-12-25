@@ -23,6 +23,7 @@
     memory_pressure_grace_minutes: 2,
     memory_pressure_policy: "balanced",
     diagnostics: false,
+    cooldown_minutes: 2,
     protected_hosts: "",
     dry_run: false,
     debug: false,
@@ -52,6 +53,11 @@
   // URLs, hostnames, titles, or page content in diagnostic history.
   const diagnosticHistory = [];
   const MAX_DIAGNOSTIC_EVENTS = 100;
+  const keepLoadedTabs = new WeakSet();
+  const cooldownUntil = new WeakMap();
+  const watchedBrowsers = new WeakSet();
+  const TAB_MENU_ITEM_ID = "zen-auto-sleep-keep-loaded";
+  let tabMenuItem = null;
 
   function recordDiagnostic(event, reason = "") {
     if (!pref("diagnostics")) return;
@@ -63,6 +69,68 @@
     if (diagnosticHistory.length > MAX_DIAGNOSTIC_EVENTS) {
       diagnosticHistory.splice(0, diagnosticHistory.length - MAX_DIAGNOSTIC_EVENTS);
     }
+  }
+
+  function setKeepLoaded(tab, enabled) {
+    if (!tab || typeof tab !== "object") return false;
+    if (enabled) keepLoadedTabs.add(tab);
+    else keepLoadedTabs.delete(tab);
+    return keepLoadedTabs.has(tab);
+  }
+
+  function watchTabLifecycle(tab) {
+    const browser = tab?.linkedBrowser;
+    if (!browser || watchedBrowsers.has(browser)) return;
+    watchedBrowsers.add(browser);
+    const protect = () => cooldownUntil.set(tab, Date.now() + clamp(pref("cooldown_minutes"), 1, 30) * 60_000);
+    try {
+      browser.addEventListener?.("load", protect, true);
+      browser.addEventListener?.("pageshow", protect, true);
+    } catch (_) {}
+  }
+
+  function onTabRestored(event) {
+    const tab = event?.target;
+    if (tab && tab.linkedBrowser) {
+      cooldownUntil.set(tab, Date.now() + clamp(pref("cooldown_minutes"), 1, 30) * 60_000);
+    }
+  }
+
+  function mountTabContextMenuItem() {
+    const menu = window.document?.getElementById("tabContextMenu");
+    if (!menu || tabMenuItem) return;
+    try {
+      const item = window.document.createXULElement
+        ? window.document.createXULElement("menuitem")
+        : window.document.createElementNS("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul", "menuitem");
+      item.id = TAB_MENU_ITEM_ID;
+      item.setAttribute("label", "Keep Loaded");
+      const anchor = window.document.getElementById("context_bookmarkTab") ||
+        window.document.getElementById("context_closeTab") || null;
+      menu.insertBefore(item, anchor);
+      item.addEventListener("command", () => {
+        const tab = window.TabContextMenu?.contextTab;
+        if (!tab) return;
+        const enabled = !keepLoadedTabs.has(tab);
+        setKeepLoaded(tab, enabled);
+        item.setAttribute("label", enabled ? "Allow Auto Sleep" : "Keep Loaded");
+      });
+      menu.addEventListener("popupshowing", event => {
+        if (event.target !== menu) return;
+        const tab = window.TabContextMenu?.contextTab;
+        item.hidden = !tab;
+        item.disabled = !tab;
+        if (tab) item.setAttribute("label", keepLoadedTabs.has(tab) ? "Allow Auto Sleep" : "Keep Loaded");
+      });
+      tabMenuItem = item;
+    } catch (error) {
+      console.warn(TAG, "Could not install the Keep Loaded tab-menu item", error);
+    }
+  }
+
+  function removeTabContextMenuItem() {
+    tabMenuItem?.remove();
+    tabMenuItem = null;
   }
 
   function clamp(value, min, max) {
@@ -177,10 +245,12 @@
   }
 
   function loadedTabs() {
-    return Array.from(gBrowser.tabs).filter(tab =>
+    return Array.from(gBrowser.tabs).filter(tab => {
+      watchTabLifecycle(tab);
+      return
       tab.isConnected && !tab.closing && !!tab.linkedPanel &&
-      !isPlaceholder(tab) && !isSplitView(tab)
-    );
+      !isPlaceholder(tab) && !isSplitView(tab);
+    });
   }
 
   function minimumInactivityMs(memoryPressure) {
@@ -222,6 +292,8 @@
         tab === gBrowser.selectedTab || !tab.linkedPanel) {
       return "tab is no longer loaded or eligible";
     }
+    if (keepLoadedTabs.has(tab)) return "per-tab Keep Loaded protection";
+    if ((cooldownUntil.get(tab) || 0) > now) return "recently loaded, restored, or reloaded tab";
     if (isPlaceholder(tab)) return "Zen placeholder tab";
     if (isSplitView(tab)) return "split-view tab";
     if (pref("skip_pinned") && tab.pinned) return "pinned tab";
@@ -450,6 +522,10 @@
     timer = null;
     startupCheck = null;
     try {
+      gBrowser.tabContainer?.removeEventListener("SSTabRestored", onTabRestored, true);
+    } catch (_) {}
+    removeTabContextMenuItem();
+    try {
       Services.obs.removeObserver(onMemoryPressure, "memory-pressure");
     } catch (_) {}
     try {
@@ -475,12 +551,18 @@
     getCompatibility() {
       return compatibilityReport();
     },
+    setKeepLoaded,
+    isKeepLoaded(tab) {
+      return !!tab && keepLoadedTabs.has(tab);
+    },
     clearHistory() {
       diagnosticHistory.length = 0;
     },
   };
 
   Services.obs.addObserver(onMemoryPressure, "memory-pressure");
+  gBrowser.tabContainer?.addEventListener("SSTabRestored", onTabRestored, true);
+  mountTabContextMenuItem();
   Services.prefs.addObserver(PREF, onPreferenceChanged);
   window.addEventListener("unload", destroy, { once: true });
 
