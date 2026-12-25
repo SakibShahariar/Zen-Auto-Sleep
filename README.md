@@ -48,12 +48,12 @@ Tabs remain in the tab strip. The mod uses Firefox's native, non-forced tab-disc
 | Current Space only | Off | Requires a known active Space and matching tab Space ID |
 | Use browser discarded-tab appearance | On | Uses Firefox's native discarded-tab rendering |
 | Memory-pressure unloading | On | Allows an earlier pass after Firefox reports memory pressure |
-| Memory-pressure grace period | 2 minutes | Minimum idle time required for pressure-triggered unloading |
+| Memory-pressure response | Balanced | Conservative waits at least 5 minutes; balanced uses the configured grace; aggressive uses 1 minute |\n| Memory-pressure grace period | 2 minutes | Configurable idle time used by the balanced policy |\n| Local diagnostics | Off | Keeps up to 100 privacy-safe event records in memory; cleared on mod/window teardown |
 | Protected hostnames | Empty | Comma-separated hostnames; exact domains and subdomains are protected |
 | Dry run | Off | Logs eligible candidates without preparing or unloading them |
 | Debug logging | Off | Logs decisions to the Browser Console without page content |
 
-Memory-pressure unloading still respects every protection rule and the minimum-loaded-tabs floor. Notifications arriving during a normal pass are coalesced into one follow-up pressure pass.
+Memory-pressure unloading still respects every protection rule and the minimum-loaded-tabs floor. Conservative policy waits at least five minutes, balanced uses the configured grace period, and aggressive uses one minute; all three retain the same safety checks. Notifications arriving during a normal pass are coalesced into one follow-up pressure pass.
 
 ## Safety behavior and known limitations
 
@@ -97,7 +97,7 @@ This is source-level evidence, not a runtime compatibility guarantee. The projec
 
 The main script is `zen-auto-sleep.uc.js`. Sine loads it in the browser window through `theme.json`.
 
-With debug logging enabled, inspect recent decisions in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. The history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. It contains no page URLs, hostnames, or titles.\n\nRun the automated tests with Node.js 22 or newer:
+Enable **Keep local unload diagnostics history** to collect recent decisions, then inspect them in the Browser Console using `window.__zenAutoSleep.getHistory()`; clear the in-memory history with `window.__zenAutoSleep.clearHistory()`. Check browser API support with `window.__zenAutoSleep.getCompatibility()`. When enabled, the history is bounded to 100 entries and is cleared when the browser window or mod instance is destroyed. It contains no page URLs, hostnames, or titles.\n\nRun the automated tests with Node.js 22 or newer:
 
 ```sh
 node --check zen-auto-sleep.uc.js
