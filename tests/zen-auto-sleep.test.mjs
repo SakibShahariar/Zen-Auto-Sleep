@@ -637,12 +637,12 @@ test("compatibility report exposes missing native browser APIs", async () => {
   const env = environment({ tabs: fourTabs() });
   assert.deepEqual(
     JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility())),
-    { supported: true, missing: [] },
+    { supported: true, missing: [], browserVersion: "unknown", platformVersion: "unknown", safetyInspection: { webrtcStreams: true, peerConnections: true } },
   );
   delete env.gBrowser.discardBrowser;
   assert.deepEqual(
     JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility())),
-    { supported: false, missing: ["gBrowser.discardBrowser"] },
+    { supported: false, missing: ["gBrowser.discardBrowser"], browserVersion: "unknown", platformVersion: "unknown", safetyInspection: { webrtcStreams: true, peerConnections: true } },
   );
 });
 
@@ -731,4 +731,14 @@ test("destroy removes the tab menu item and popup listener", async () => {
   env.window.__zenAutoSleep.destroy();
   assert.equal(item.removed, true);
   assert.equal(env.tabMenu.listeners.has("popupshowing"), false);
+});
+
+
+test("compatibility report surfaces missing activity-inspection safeguards", async () => {
+  const env = environment({ tabs: fourTabs() });
+  delete env.window.webrtcUI;
+  const report = JSON.parse(JSON.stringify(env.window.__zenAutoSleep.getCompatibility()));
+  assert.equal(report.supported, true);
+  assert.equal(report.safetyInspection.webrtcStreams, false);
+  assert.equal(report.safetyInspection.peerConnections, true);
 });
