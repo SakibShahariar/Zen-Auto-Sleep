@@ -182,6 +182,9 @@
   function skipReason(tab, memoryPressure, now = Date.now(), checkLoadedFloor = true) {
     if (destroyed || window.closed) return "window is shutting down";
     if (!pref("enabled")) return "automatic unloading is disabled";
+    if (memoryPressure && !pref("memory_pressure")) {
+      return "memory-pressure unloading is disabled";
+    }
     if (!tab || !tab.isConnected || tab.closing ||
         tab.selected || tab === gBrowser.selectedTab || !tab.linkedPanel) {
       return "tab is no longer loaded or eligible";
@@ -264,6 +267,10 @@
     const finalReason = skipReason(tab, memoryPressure);
     if (finalReason) {
       log("Keeping tab after preparation:", finalReason);
+      return false;
+    }
+    if (pref("dry_run")) {
+      log("Keeping tab: dry-run mode was enabled during preparation");
       return false;
     }
 

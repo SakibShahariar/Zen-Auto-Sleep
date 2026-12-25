@@ -402,3 +402,28 @@ test("bounds discard attempts even when the browser refuses every attempt", asyn
   assert.equal(env.prepareCalls, 1);
   assert.equal(env.discardCalls, 1);
 });
+
+
+test("respects dry-run enabled while session-state preparation is pending", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  const pending = env.tick();
+  await Promise.resolve();
+  env.prefs.set("mod.zen-auto-sleep.dry_run", true);
+  gate.resolve();
+  await pending;
+  assert.equal(env.discardCalls, 0);
+});
+
+test("respects memory-pressure being disabled during pressure preparation", async () => {
+  const gate = deferred();
+  const tabs = fourTabs();
+  const env = environment({ tabs, prepare: () => gate.promise });
+  env.pressure();
+  await Promise.resolve();
+  env.prefs.set("mod.zen-auto-sleep.memory_pressure", false);
+  gate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.discardCalls, 0);
+});
